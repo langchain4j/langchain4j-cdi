@@ -82,6 +82,16 @@ public @interface RegisterDecisionAgent {
      */
     String agentListenerName() default "";
 
+    /**
+     * CDI bean names of the helper objects of this agent: beans whose instance methods carry the LangChain4j
+     * declarative helper annotations (for example {@code @Output}, {@code @ErrorHandler} or
+     * {@code @AgentListenerSupplier}) and configure this agent, like the static methods of the agent interface do. A
+     * helper method cannot be private or final. Supports expressions.
+     *
+     * @return the helper bean names
+     */
+    String[] helperNames() default {};
+
     // TODO: add errorHandlerName when AgentBuilder exposes errorHandler()
 
     /**

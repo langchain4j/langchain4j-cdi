@@ -9,9 +9,16 @@ import dev.langchain4j.agentic.agent.AgentBuilder;
 import dev.langchain4j.agentic.agent.DecisionAgentBuilder;
 import dev.langchain4j.agentic.agent.ErrorContext;
 import dev.langchain4j.agentic.agent.ErrorRecoveryResult;
+import dev.langchain4j.agentic.declarative.ConditionalAgent;
+import dev.langchain4j.agentic.declarative.DeclarativeUtil;
+import dev.langchain4j.agentic.declarative.LoopAgent;
+import dev.langchain4j.agentic.declarative.ParallelAgent;
+import dev.langchain4j.agentic.declarative.ParallelMapperAgent;
 import dev.langchain4j.agentic.declarative.PlannerSupplier;
+import dev.langchain4j.agentic.declarative.SequenceAgent;
 import dev.langchain4j.agentic.declarative.TypedKey;
 import dev.langchain4j.agentic.internal.AgentExecutor;
+import dev.langchain4j.agentic.internal.AgentHelpers;
 import dev.langchain4j.agentic.internal.AgentInvoker;
 import dev.langchain4j.agentic.internal.AgentUtil;
 import dev.langchain4j.agentic.internal.AgenticScopeOwner;
@@ -23,12 +30,22 @@ import dev.langchain4j.agentic.planner.AgentArgument;
 import dev.langchain4j.agentic.planner.AgenticService;
 import dev.langchain4j.agentic.planner.Planner;
 import dev.langchain4j.agentic.planner.PlannerBasedService;
+import dev.langchain4j.agentic.planner.PlannerBasedServiceImpl;
 import dev.langchain4j.agentic.scope.AgenticScope;
 import dev.langchain4j.agentic.scope.AgenticScopeAccess;
 import dev.langchain4j.agentic.supervisor.SupervisorAgentService;
+import dev.langchain4j.agentic.supervisor.SupervisorAgentServiceImpl;
+import dev.langchain4j.agentic.workflow.ConditionalAgentService;
 import dev.langchain4j.agentic.workflow.HumanInTheLoop;
 import dev.langchain4j.agentic.workflow.LoopAgentService;
+import dev.langchain4j.agentic.workflow.ParallelAgentService;
 import dev.langchain4j.agentic.workflow.ParallelMapperService;
+import dev.langchain4j.agentic.workflow.SequentialAgentService;
+import dev.langchain4j.agentic.workflow.impl.ConditionalAgentServiceImpl;
+import dev.langchain4j.agentic.workflow.impl.LoopAgentServiceImpl;
+import dev.langchain4j.agentic.workflow.impl.ParallelAgentServiceImpl;
+import dev.langchain4j.agentic.workflow.impl.ParallelMapperServiceImpl;
+import dev.langchain4j.agentic.workflow.impl.SequentialAgentServiceImpl;
 import dev.langchain4j.cdi.aiservice.CdiLookupHelper;
 import dev.langchain4j.cdi.aiservice.ToolErrorHandlers;
 import dev.langchain4j.cdi.spi.RegisterA2AAgent;
@@ -60,6 +77,7 @@ import jakarta.enterprise.inject.literal.NamedLiteral;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.enterprise.inject.spi.CDI;
+import java.lang.annotation.Annotation;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -199,13 +217,14 @@ public class CommonAgentCreator {
         StreamingChatModel streamingChatModel =
                 CdiLookupHelper.resolveSingle(lookup, StreamingChatModel.class, ann.streamingChatModelName());
 
+        List<Object> helpers = resolveHelpers(lookup, ann.helperNames(), interfaceClass);
         Method entryMethod = findEntryMethod(interfaceClass);
         if (entryMethod != null && entryMethod.isAnnotationPresent(Agent.class)) {
             return AgenticServices.createAgenticSystem(
                     interfaceClass,
                     chatModel,
-                    new AgenticServices.AgentConfigurator(
-                            ctx -> {
+                    AgenticServices.AgentConfigurator.builder()
+                            .configurator(ctx -> {
                                 var builder = ctx.agentBuilder();
                                 if (streamingChatModel != null) {
                                     builder.streamingChatModel(streamingChatModel);
@@ -233,12 +252,20 @@ public class CommonAgentCreator {
                                 builder.optional(ann.optional());
                                 applySummarizedContext(builder::summarizedContext, ann.summarizedContext());
                                 applyListener(builder::listener, ann.agentListenerName(), lookup);
-                            },
-                            agentClass -> {
+                            })
+                            .subAgentResolver(agentClass -> {
                                 Instance<?> instance = lookup.select(agentClass);
                                 return instance.isResolvable() ? instance.get() : null;
-                            },
-                            cdiAgentInstanceFactory(interfaceClass)));
+                            })
+                            .agentInstanceFactory(cdiAgentInstanceFactory(interfaceClass))
+                            .helperObjectsResolver(agentClass -> agentClass == interfaceClass ? helpers : List.of())
+                            .build());
+        }
+        if (!helpers.isEmpty()) {
+            LOGGER.log(
+                    Level.WARNING,
+                    "helperNames is ignored on {0}: helper objects need an entry method annotated with @Agent",
+                    interfaceClass.getName());
         }
 
         X aiService = buildAiServiceForSimple(interfaceClass, ann, chatModel, streamingChatModel, lookup);
@@ -296,8 +323,13 @@ public class CommonAgentCreator {
 
     private static <X> X createForSequence(
             Instance<Object> lookup, Class<X> interfaceClass, RegisterSequenceAgent ann) {
+        List<Object> helpers = resolveHelpers(lookup, ann.helperNames(), interfaceClass);
+        SequentialAgentService<X> sequenceBuilder = helpers.isEmpty()
+                ? AgenticServices.sequenceBuilder(interfaceClass)
+                : new SequentialAgentServiceImpl<>(
+                        interfaceClass, agenticMethod(interfaceClass, SequenceAgent.class), helpers);
         return buildComposed(
-                AgenticServices.sequenceBuilder(interfaceClass),
+                sequenceBuilder,
                 ann.name(),
                 ann.description(),
                 ann.outputKey(),
@@ -311,7 +343,10 @@ public class CommonAgentCreator {
     }
 
     private static <X> X createForLoop(Instance<Object> lookup, Class<X> interfaceClass, RegisterLoopAgent ann) {
-        LoopAgentService<X> loopBuilder = AgenticServices.loopBuilder(interfaceClass);
+        List<Object> helpers = resolveHelpers(lookup, ann.helperNames(), interfaceClass);
+        LoopAgentService<X> loopBuilder = helpers.isEmpty()
+                ? AgenticServices.loopBuilder(interfaceClass)
+                : new LoopAgentServiceImpl<>(interfaceClass, agenticMethod(interfaceClass, LoopAgent.class), helpers);
         loopBuilder.maxIterations(ann.maxIterations());
         applyLoopExitCondition(
                 loopBuilder,
@@ -335,8 +370,13 @@ public class CommonAgentCreator {
 
     private static <X> X createForParallel(
             Instance<Object> lookup, Class<X> interfaceClass, RegisterParallelAgent ann) {
+        List<Object> helpers = resolveHelpers(lookup, ann.helperNames(), interfaceClass);
+        ParallelAgentService<X> parallelBuilder = helpers.isEmpty()
+                ? AgenticServices.parallelBuilder(interfaceClass)
+                : new ParallelAgentServiceImpl<>(
+                        interfaceClass, agenticMethod(interfaceClass, ParallelAgent.class), helpers);
         return buildComposed(
-                AgenticServices.parallelBuilder(interfaceClass),
+                parallelBuilder,
                 ann.name(),
                 ann.description(),
                 ann.outputKey(),
@@ -356,7 +396,11 @@ public class CommonAgentCreator {
             throw new IllegalArgumentException(
                     "@RegisterParallelMapperAgent on " + interfaceClass.getSimpleName() + ": 'itemsKey' is required.");
         }
-        ParallelMapperService<X> mapperBuilder = AgenticServices.parallelMapperBuilder(interfaceClass);
+        List<Object> helpers = resolveHelpers(lookup, ann.helperNames(), interfaceClass);
+        ParallelMapperService<X> mapperBuilder = helpers.isEmpty()
+                ? AgenticServices.parallelMapperBuilder(interfaceClass)
+                : new ParallelMapperServiceImpl<>(
+                        interfaceClass, agenticMethod(interfaceClass, ParallelMapperAgent.class), helpers);
         mapperBuilder.itemsProvider(itemsKey);
         return buildComposed(
                 mapperBuilder,
@@ -374,8 +418,13 @@ public class CommonAgentCreator {
 
     private static <X> X createForConditional(
             Instance<Object> lookup, Class<X> interfaceClass, RegisterConditionalAgent ann) {
+        List<Object> helpers = resolveHelpers(lookup, ann.helperNames(), interfaceClass);
+        ConditionalAgentService<X> conditionalBuilder = helpers.isEmpty()
+                ? AgenticServices.conditionalBuilder(interfaceClass)
+                : new ConditionalAgentServiceImpl<>(
+                        interfaceClass, agenticMethod(interfaceClass, ConditionalAgent.class), helpers);
         return buildComposed(
-                AgenticServices.conditionalBuilder(interfaceClass),
+                conditionalBuilder,
                 ann.name(),
                 ann.description(),
                 ann.outputKey(),
@@ -391,7 +440,10 @@ public class CommonAgentCreator {
     private static <X> X createForSupervisor(
             Instance<Object> lookup, Class<X> interfaceClass, RegisterSupervisorAgent ann) {
         ChatModel chatModel = CdiLookupHelper.resolveSingle(lookup, ChatModel.class, ann.chatModelName());
-        SupervisorAgentService<X> builder = AgenticServices.supervisorBuilder(interfaceClass);
+        List<Object> helpers = resolveHelpers(lookup, ann.helperNames(), interfaceClass);
+        SupervisorAgentService<X> builder = helpers.isEmpty()
+                ? AgenticServices.supervisorBuilder(interfaceClass)
+                : new SupervisorAgentServiceImpl<>(interfaceClass, agenticMethod(interfaceClass, null), null, helpers);
         if (chatModel != null) {
             builder.chatModel(chatModel);
         }
@@ -427,12 +479,15 @@ public class CommonAgentCreator {
     }
 
     private static <X> X createForPlanner(Instance<Object> lookup, Class<X> interfaceClass, RegisterPlannerAgent ann) {
-        if (!hasText(ann.plannerName()) && !hasPlannerSupplierMethod(interfaceClass)) {
+        List<Object> helpers = resolveHelpers(lookup, ann.helperNames(), interfaceClass);
+        if (!hasText(ann.plannerName()) && !hasPlannerSupplierMethod(interfaceClass, helpers)) {
             throw new IllegalArgumentException("@RegisterPlannerAgent on " + interfaceClass.getSimpleName()
-                    + ": either 'plannerName' must be set or the interface must declare a static"
-                    + " @PlannerSupplier method.");
+                    + ": either 'plannerName' must be set, or the interface must declare a static"
+                    + " @PlannerSupplier method, or one of its helpers a @PlannerSupplier method.");
         }
-        PlannerBasedService<X> plannerBuilder = AgenticServices.plannerBuilder(interfaceClass);
+        PlannerBasedService<X> plannerBuilder = helpers.isEmpty()
+                ? AgenticServices.plannerBuilder(interfaceClass)
+                : new PlannerBasedServiceImpl<>(interfaceClass, agenticMethod(interfaceClass, null), helpers);
         applyPlanner(plannerBuilder, ann.plannerName(), interfaceClass, lookup);
         return buildComposed(
                 plannerBuilder,
@@ -564,16 +619,29 @@ public class CommonAgentCreator {
                             + "'");
         }
 
+        List<Object> helpers = resolveHelpers(lookup, ann.helperNames(), interfaceClass);
+        DecisionAgentBuilder<X> builder;
+        if (helpers.isEmpty()) {
+            builder = AgenticServices.decisionAgentBuilder(interfaceClass);
+        } else {
+            builder = DecisionAgentBuilder.withoutDeclarativeConfiguration(interfaceClass);
+            DeclarativeUtil.configureDecisionAgent(
+                    interfaceClass,
+                    builder,
+                    AgenticServices.AgentConfigurator.builder()
+                            .helperObjectsResolver(agentClass -> helpers)
+                            .build());
+        }
         DecisionModel decisionModel =
                 CdiLookupHelper.resolveSingle(lookup, DecisionModel.class, ann.decisionModelName());
-        if (decisionModel == null) {
+        if (decisionModel != null) {
+            builder.decisionModel(decisionModel);
+        } else if (!builder.hasDecisionModel()) {
             throw new IllegalArgumentException(
                     "A decision model is required for the decision agent '" + ann.name() + "'");
         }
 
-        DecisionAgentBuilder<X> builder = AgenticServices.decisionAgentBuilder(interfaceClass)
-                .async(ann.async())
-                .decisionModel(decisionModel)
+        builder.async(ann.async())
                 .description(ann.description())
                 .name(ann.name())
                 .optional(ann.optional())
@@ -1080,6 +1148,34 @@ public class CommonAgentCreator {
         }
     }
 
+    /**
+     * Resolves the helper objects of an agent: the beans named by {@code helperNames}, whose instance methods carry the
+     * LangChain4j declarative helper annotations. They are shared by all the invocations of the agent.
+     */
+    private static List<Object> resolveHelpers(Instance<Object> lookup, String[] helperNames, Class<?> agentClass) {
+        List<Object> helpers = new ArrayList<>();
+        for (String rawName : helperNames) {
+            String name = CdiLookupHelper.resolveExpression(rawName);
+            if (!hasText(name)) {
+                continue;
+            }
+            Instance<Object> helper = lookup.select(Object.class, NamedLiteral.of(name));
+            if (helper.isResolvable()) {
+                helpers.add(helper.get());
+            } else {
+                LOGGER.log(Level.WARNING, "Helper ''{0}'' of agent {1} is not resolvable, skipping", new Object[] {
+                    name, agentClass.getName()
+                });
+            }
+        }
+        return helpers;
+    }
+
+    /** The agentic method of a composed agent, as the framework builders look it up. */
+    private static Method agenticMethod(Class<?> interfaceClass, Class<? extends Annotation> patternAnnotation) {
+        return AgentUtil.validateAgentClass(interfaceClass, false, patternAnnotation);
+    }
+
     private static List<Object> resolveSubAgents(Instance<Object> lookup, String[] subAgentNames) {
         List<Object> subAgents = new ArrayList<>();
         for (String name : subAgentNames) {
@@ -1281,13 +1377,16 @@ public class CommonAgentCreator {
         return null;
     }
 
-    private static boolean hasPlannerSupplierMethod(Class<?> interfaceClass) {
+    private static boolean hasPlannerSupplierMethod(Class<?> interfaceClass, List<Object> helpers) {
         for (Method method : interfaceClass.getDeclaredMethods()) {
             if (method.isAnnotationPresent(PlannerSupplier.class)) {
                 return true;
             }
         }
-        return false;
+        return !helpers.isEmpty()
+                && AgentHelpers.of(interfaceClass, helpers)
+                        .select(PlannerSupplier.class)
+                        .isPresent();
     }
 
     // =========================================================================

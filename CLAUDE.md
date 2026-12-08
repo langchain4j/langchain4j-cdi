@@ -180,6 +180,8 @@ These hooks resolve CDI beans by name. Due to Java type erasure on generics, bea
 
 Topologies missing an attribute lack `output()` or `beforeCall()` on their framework builder (`AgentBuilder`, `A2AAgentBuilder`, `McpService`, `HumanInTheLoop`, `SupervisorAgentService`). TODO comments in `CommonAgentCreator` track these gaps for future framework releases.
 
+**Helper beans:** `helperNames` (Simple, Sequence, Loop, Parallel, ParallelMapper, Conditional, Supervisor, Planner, Decision) names CDI beans passed to LangChain4j as *helper objects*: their instance methods carry the declarative helper annotations (`@Output`, `@ExitCondition`, `@ErrorHandler`, `@BeforeCall`, `@ChatModelSupplier`, ...). Simple `@Agent` agents get them through `AgentConfigurator.helperObjectsResolver`; composed topologies through the `*ServiceImpl(Class, Method, List<Object>)` constructors, used only when `helperNames` is set, because the `AgenticServices` builders take no helper objects.
+
 **Example — sequence agent with error handler and pre-execution hook:**
 
 ```java
