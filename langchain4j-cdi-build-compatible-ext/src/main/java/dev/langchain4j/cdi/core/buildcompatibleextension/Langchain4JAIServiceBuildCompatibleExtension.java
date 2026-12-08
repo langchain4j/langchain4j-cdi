@@ -17,10 +17,12 @@ import dev.langchain4j.cdi.spi.RegisterMcpClientAgent;
 import dev.langchain4j.cdi.spi.RegisterParallelAgent;
 import dev.langchain4j.cdi.spi.RegisterParallelMapperAgent;
 import dev.langchain4j.cdi.spi.RegisterPlannerAgent;
+import dev.langchain4j.cdi.spi.RegisterRegistryAgent;
 import dev.langchain4j.cdi.spi.RegisterSequenceAgent;
 import dev.langchain4j.cdi.spi.RegisterSimpleAgent;
 import dev.langchain4j.cdi.spi.RegisterSupervisorAgent;
 import jakarta.annotation.Priority;
+import jakarta.enterprise.inject.Default;
 import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
 import jakarta.enterprise.inject.build.compatible.spi.ClassConfig;
 import jakarta.enterprise.inject.build.compatible.spi.Enhancement;
@@ -167,7 +169,8 @@ public class Langchain4JAIServiceBuildCompatibleExtension implements BuildCompat
                 RegisterA2AAgent.class,
                 RegisterMcpClientAgent.class,
                 RegisterHumanInTheLoopAgent.class,
-                RegisterDecisionAgent.class
+                RegisterDecisionAgent.class,
+                RegisterRegistryAgent.class
             },
             withSubtypes = true)
     @Priority(11)
@@ -249,7 +252,8 @@ public class Langchain4JAIServiceBuildCompatibleExtension implements BuildCompat
                 || classInfo.annotation(RegisterA2AAgent.class) != null
                 || classInfo.annotation(RegisterMcpClientAgent.class) != null
                 || classInfo.annotation(RegisterHumanInTheLoopAgent.class) != null
-                || classInfo.annotation(RegisterDecisionAgent.class) != null;
+                || classInfo.annotation(RegisterDecisionAgent.class) != null
+                || classInfo.annotation(RegisterRegistryAgent.class) != null;
     }
 
     private static Class<?> getLoadClass(String className) throws ClassNotFoundException {
@@ -307,6 +311,10 @@ public class Langchain4JAIServiceBuildCompatibleExtension implements BuildCompat
                     .type(Object.class)
                     .scope(scope)
                     .name(beanName)
+                    // Like the portable extension: the bean is injectable by type, and resolvable by name when it
+                    // is listed in the subAgentNames of another agent
+                    .qualifier(Default.Literal.INSTANCE)
+                    .qualifier(NamedLiteral.of(beanName))
                     .withParam(PARAM_AGENT_INTERFACE_CLASS, interfaceClass);
         }
 

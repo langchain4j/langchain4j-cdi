@@ -27,7 +27,9 @@ import dev.langchain4j.agentic.internal.McpService;
 import dev.langchain4j.agentic.internal.NonAiAgentInstance;
 import dev.langchain4j.agentic.observability.AgentListener;
 import dev.langchain4j.agentic.planner.AgentArgument;
+import dev.langchain4j.agentic.planner.AgentInstance;
 import dev.langchain4j.agentic.planner.AgenticService;
+import dev.langchain4j.agentic.planner.AgentsRegistry;
 import dev.langchain4j.agentic.planner.Planner;
 import dev.langchain4j.agentic.planner.PlannerBasedService;
 import dev.langchain4j.agentic.planner.PlannerBasedServiceImpl;
@@ -57,6 +59,7 @@ import dev.langchain4j.cdi.spi.RegisterMcpClientAgent;
 import dev.langchain4j.cdi.spi.RegisterParallelAgent;
 import dev.langchain4j.cdi.spi.RegisterParallelMapperAgent;
 import dev.langchain4j.cdi.spi.RegisterPlannerAgent;
+import dev.langchain4j.cdi.spi.RegisterRegistryAgent;
 import dev.langchain4j.cdi.spi.RegisterSequenceAgent;
 import dev.langchain4j.cdi.spi.RegisterSimpleAgent;
 import dev.langchain4j.cdi.spi.RegisterSupervisorAgent;
@@ -203,6 +206,9 @@ public class CommonAgentCreator {
 
         RegisterDecisionAgent decision = interfaceClass.getAnnotation(RegisterDecisionAgent.class);
         if (decision != null) return createForDecision(lookup, interfaceClass, decision);
+
+        RegisterRegistryAgent registry = interfaceClass.getAnnotation(RegisterRegistryAgent.class);
+        if (registry != null) return createForRegistry(interfaceClass, registry);
 
         throw new IllegalArgumentException("Interface " + interfaceClass.getName()
                 + " must be annotated with a per-topology stereotype"
@@ -753,6 +759,49 @@ public class CommonAgentCreator {
                 ann.activationConditionDescription(),
                 lookup);
         return builder.build();
+    }
+
+    private static <X> X createForRegistry(Class<X> interfaceClass, RegisterRegistryAgent ann) {
+        AgentInstance agent = registryAgent(interfaceClass, ann);
+        InvocationHandler handler = (proxy, method, args) -> {
+            Class<?> declaringClass = method.getDeclaringClass();
+            if (declaringClass == Object.class) {
+                return switch (method.getName()) {
+                    case "toString" -> AGENT_TOSTRING_PREFIX + agent.name() + "]";
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy == args[0];
+                    default -> method.invoke(agent, args);
+                };
+            }
+            if (AgenticScopeOwner.class.isAssignableFrom(declaringClass)) {
+                return method.getName().equals("withAgenticScope") ? proxy : null;
+            }
+            if (declaringClass.isInstance(agent)) {
+                return method.invoke(agent, args);
+            }
+            if (method.isDefault()) {
+                return InvocationHandler.invokeDefault(proxy, method, args);
+            }
+            throw new UnsupportedOperationException("The registry agent '" + agent.name()
+                    + "' does not implement " + declaringClass.getName()
+                    + ": it must be invoked through an agentic system, as a sub-agent");
+        };
+        return createAgentProxy(interfaceClass, handler);
+    }
+
+    /** Looks up in the {@link AgentsRegistry} the agent named by the annotation of the given interface. */
+    private static AgentInstance registryAgent(Class<?> interfaceClass, RegisterRegistryAgent ann) {
+        String owner = "@RegisterRegistryAgent on " + interfaceClass.getSimpleName();
+        String registryName = CdiLookupHelper.resolveExpression(ann.registryName());
+        if (!hasText(registryName)) {
+            throw new IllegalArgumentException(owner + ": 'registryName' is required.");
+        }
+        try {
+            return AgentsRegistry.get().getAgent(registryName);
+        } catch (RuntimeException e) {
+            throw new IllegalArgumentException(
+                    owner + ": no agent named '" + registryName + "' in the agents registry.", e);
+        }
     }
 
     /** Wraps a delegate agent proxy so the result implements {@link AgenticScopeOwner}. */
@@ -1340,6 +1389,12 @@ public class CommonAgentCreator {
         if (bean instanceof AgentExecutor) {
             return bean;
         }
+        // The container proxy of a registry agent does not always expose the framework interfaces (ArC)
+        for (Class<?> iface : allInterfaces(bean.getClass())) {
+            if (iface.isAnnotationPresent(RegisterRegistryAgent.class)) {
+                return registryAgentExecutor(iface);
+            }
+        }
         if (bean instanceof InternalAgent ia) {
             List<Class<?>> hierarchy = allInterfaces(bean.getClass());
             LOGGER.log(
@@ -1386,6 +1441,11 @@ public class CommonAgentCreator {
         return AgentUtil.agentToExecutor(bean);
     }
 
+    /** The agent of the registry is already built: it is executed as it is, not through the bean. */
+    private static AgentExecutor registryAgentExecutor(Class<?> iface) {
+        return AgentUtil.agentToExecutor(registryAgent(iface, iface.getAnnotation(RegisterRegistryAgent.class)));
+    }
+
     /**
      * Attempts to unwrap a CDI scope proxy to its underlying target instance. Weld's scope proxies implement
      * {@code TargetInstanceProxy.getTargetInstance()}; other containers may expose a similar mechanism. Returns
@@ -1411,6 +1471,9 @@ public class CommonAgentCreator {
     private static AgentExecutor tryBuildExecutor(Object bean, InternalAgent ia, Class<?> iface) {
         AgentAnnotationMeta meta = AgentAnnotationMeta.detect(iface);
         if (meta == null) return null;
+        if (iface.isAnnotationPresent(RegisterRegistryAgent.class)) {
+            return registryAgentExecutor(iface);
+        }
         Method entryMethod = findEntryMethod(iface);
         // HITL agents may be marker interfaces with no abstract method (only static methods).
         // Even when an entry method exists, execution must go through HumanInTheLoop.askUser

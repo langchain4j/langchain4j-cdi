@@ -11,6 +11,7 @@ import dev.langchain4j.cdi.spi.RegisterMcpClientAgent;
 import dev.langchain4j.cdi.spi.RegisterParallelAgent;
 import dev.langchain4j.cdi.spi.RegisterParallelMapperAgent;
 import dev.langchain4j.cdi.spi.RegisterPlannerAgent;
+import dev.langchain4j.cdi.spi.RegisterRegistryAgent;
 import dev.langchain4j.cdi.spi.RegisterSequenceAgent;
 import dev.langchain4j.cdi.spi.RegisterSimpleAgent;
 import dev.langchain4j.cdi.spi.RegisterSupervisorAgent;
@@ -216,6 +217,19 @@ public record AgentAnnotationMeta(
                     hitl.optional(),
                     hitl.summarizedContext(),
                     RegisterHumanInTheLoopAgent.class);
+
+        RegisterRegistryAgent registry = interfaceClass.getAnnotation(RegisterRegistryAgent.class);
+        if (registry != null)
+            return new AgentAnnotationMeta(
+                    registry.scope(),
+                    registry.name(),
+                    "",
+                    "",
+                    Agent.NoTypedKey.class,
+                    false,
+                    false,
+                    new String[0],
+                    RegisterRegistryAgent.class);
 
         return null;
     }
