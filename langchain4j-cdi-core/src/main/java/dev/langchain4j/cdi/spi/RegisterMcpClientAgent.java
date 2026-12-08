@@ -107,4 +107,26 @@ public @interface RegisterMcpClientAgent {
      * @return the input argument keys
      */
     String[] mcpInputKeys() default {};
+
+    /**
+     * Timeout, in seconds, to resolve the MCP tool behind this agent. {@code -1} keeps the framework default.
+     *
+     * @return the resolution timeout in seconds
+     */
+    int resolutionTimeoutSeconds() default -1;
+
+    /**
+     * CDI bean name of a {@code Predicate<AgenticScope>} that controls whether this agent runs when it is invoked as a
+     * sub-agent of an agentic system. Blank means no activation condition. Supports expressions.
+     *
+     * @return the activation condition bean name
+     */
+    String activationConditionName() default "";
+
+    /**
+     * Human-readable description of the activation condition, used in logs, listeners and reports.
+     *
+     * @return the activation condition description
+     */
+    String activationConditionDescription() default "";
 }

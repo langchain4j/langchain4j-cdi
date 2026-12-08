@@ -32,6 +32,8 @@ The proxy is registered as a CDI bean and can be injected into any CDI-managed b
 | `streamingChatModelName` | Name of the `StreamingChatModel` CDI bean |
 | `toolProviderName` | Name of the `ToolProvider` CDI bean |
 | `tools` | Array of tool classes (alternative to `toolProviderName`) |
+| `toolArgumentsErrorHandlerName` | Name of the `ToolArgumentsErrorHandler` CDI bean, called when the LLM generates invalid tool arguments |
+| `toolExecutionErrorHandlerName` | Name of the `ToolExecutionErrorHandler` CDI bean, called when a tool throws |
 | `chatMemoryName` | Name of the `ChatMemory` CDI bean |
 | `chatMemoryProviderName` | Name of the `ChatMemoryProvider` CDI bean |
 | `contentRetrieverName` | Name of the `ContentRetriever` CDI bean |
@@ -42,6 +44,28 @@ The proxy is registered as a CDI bean and can be injected into any CDI-managed b
 | `outputGuardrails` | Array of `OutputGuardrail` classes |
 | `outputGuardrailNames` | Names of `OutputGuardrail` CDI beans |
 | `listenerNames` | Names of `AiServiceListener` CDI beans |
+
+## Tool Error Handling
+
+When an AI service has tools and a tool error handler attribute is left blank, the handler LangChain4j recommends is installed and an `INFO` message says so:
+
+- **Arguments errors** -- the error is sent to the LLM, which can retry with corrected arguments.
+- **Tool exceptions** -- the invocation fails, unless the exception implements `dev.langchain4j.exception.ToolErrorVisibleToLlm`, in which case its message is sent to the LLM.
+
+To tell the LLM about a failure it can act on, throw such an exception from the tool, for example `throw ToolErrorVisibleToLlm.from("There is no booking with this number.")`. To choose another behavior, expose a handler as a named CDI bean and reference it:
+
+```java
+@Produces
+@Named("sendToLlm")
+ToolExecutionErrorHandler toolExecutionErrorHandler() {
+    return ToolExecutionErrorHandler.sendExceptionMessageToLlm();
+}
+
+@RegisterAIService(tools = BookingTools.class, toolExecutionErrorHandlerName = "sendToLlm")
+public interface ChatAiService { ... }
+```
+
+`@RegisterSimpleAgent` has the same two attributes.
 
 ## Name Resolution
 

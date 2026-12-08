@@ -77,6 +77,16 @@ public @interface RegisterSupervisorAgent {
     String agentListenerName() default "";
 
     /**
+     * CDI bean names of the helper objects of this agent: beans whose instance methods carry the LangChain4j
+     * declarative helper annotations (for example {@code @Output}, {@code @ErrorHandler} or
+     * {@code @AgentListenerSupplier}) and configure this agent, like the static methods of the agent interface do. A
+     * helper method cannot be private or final. Supports expressions.
+     *
+     * @return the helper bean names
+     */
+    String[] helperNames() default {};
+
+    /**
      * CDI bean name of an error handler invoked when a sub-agent fails.
      *
      * @return the error handler bean name
@@ -98,6 +108,14 @@ public @interface RegisterSupervisorAgent {
      * @return the sub-agent names
      */
     String[] subAgentNames() default {};
+
+    /**
+     * Whether a failure of any agent in the hierarchy compensates the previous successful tool invocations that declare
+     * a {@code @CompensateFor} action, in reverse order.
+     *
+     * @return {@code true} to enable cross-agent compensation
+     */
+    boolean compensateOnError() default false;
 
     /**
      * CDI bean name of the chat model used by the supervisor. Use {@code "#default"} for the default bean.

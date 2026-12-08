@@ -77,6 +77,16 @@ public @interface RegisterConditionalAgent {
     String agentListenerName() default "";
 
     /**
+     * CDI bean names of the helper objects of this agent: beans whose instance methods carry the LangChain4j
+     * declarative helper annotations (for example {@code @Output}, {@code @ErrorHandler} or
+     * {@code @AgentListenerSupplier}) and configure this agent, like the static methods of the agent interface do. A
+     * helper method cannot be private or final. Supports expressions.
+     *
+     * @return the helper bean names
+     */
+    String[] helperNames() default {};
+
+    /**
      * CDI bean name of an error handler invoked when a sub-agent fails.
      *
      * @return the error handler bean name
@@ -103,4 +113,36 @@ public @interface RegisterConditionalAgent {
      * @return the sub-agent names
      */
     String[] subAgentNames() default {};
+
+    /**
+     * Whether a failure of any agent in the hierarchy compensates the previous successful tool invocations that declare
+     * a {@code @CompensateFor} action, in reverse order.
+     *
+     * @return {@code true} to enable cross-agent compensation
+     */
+    boolean compensateOnError() default false;
+
+    /**
+     * CDI bean names of the conditions of the sub-agents: {@code Predicate<AgenticScope>} beans, one per entry of
+     * {@link #subAgentNames()}, in the same order. A sub-agent runs only when its condition is true; a blank entry
+     * makes it run always. When empty, every sub-agent runs. Supports expressions.
+     *
+     * @return the condition bean names
+     */
+    String[] conditionNames() default {};
+
+    /**
+     * Descriptions of the conditions, one per entry of {@link #conditionNames()}, in the same order. Optional.
+     *
+     * @return the condition descriptions
+     */
+    String[] conditionDescriptions() default {};
+
+    /**
+     * CDI bean name of the sub-agent that runs when none of the conditions of {@link #conditionNames()} is true.
+     * Requires {@link #conditionNames()}. Supports expressions.
+     *
+     * @return the name of the otherwise sub-agent
+     */
+    String otherwiseSubAgentName() default "";
 }

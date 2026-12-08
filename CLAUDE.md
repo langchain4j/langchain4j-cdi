@@ -147,6 +147,8 @@ Resolution is performed by the `ExpressionResolver` SPI (`dev.langchain4j.cdi.sp
 - `RetrievalAugmentor` takes precedence over `ContentRetriever`
 - `ToolProvider` is preferred over the `tools` array
 
+**Tool error handlers:** `toolArgumentsErrorHandlerName` / `toolExecutionErrorHandlerName` (on `@RegisterAIService` and `@RegisterSimpleAgent`) name `ToolArgumentsErrorHandler` / `ToolExecutionErrorHandler` beans. When the service has tools and one is blank, `ToolErrorHandlers` installs the LangChain4j recommended handler (`sendExceptionMessageToLlm()` for arguments, `failInvocationUnlessVisibleToLlm()` for execution) and logs it at `INFO`.
+
 ### Registering Agents
 
 Agents are declared using one of 11 per-topology stereotype annotations. Each annotation shares a common set of attributes and may include topology-specific and hook attributes.
@@ -177,6 +179,8 @@ Note: `async` is available on Simple, A2A, MCP, and HITL topologies only.
 These hooks resolve CDI beans by name. Due to Java type erasure on generics, beans are resolved as `Object` and cast — the bean must implement the correct functional interface. A warning is logged if the resolved bean has the wrong type.
 
 Topologies missing an attribute lack `output()` or `beforeCall()` on their framework builder (`AgentBuilder`, `A2AAgentBuilder`, `McpService`, `HumanInTheLoop`, `SupervisorAgentService`). TODO comments in `CommonAgentCreator` track these gaps for future framework releases.
+
+**Helper beans:** `helperNames` (Simple, Sequence, Loop, Parallel, ParallelMapper, Conditional, Supervisor, Planner, Decision) names CDI beans passed to LangChain4j as *helper objects*: their instance methods carry the declarative helper annotations (`@Output`, `@ExitCondition`, `@ErrorHandler`, `@BeforeCall`, `@ChatModelSupplier`, ...). Simple `@Agent` agents get them through `AgentConfigurator.helperObjectsResolver`; composed topologies through the `*ServiceImpl(Class, Method, List<Object>)` constructors, used only when `helperNames` is set, because the `AgenticServices` builders take no helper objects.
 
 **Example — sequence agent with error handler and pre-execution hook:**
 

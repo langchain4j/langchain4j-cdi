@@ -45,6 +45,8 @@ import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.rag.RetrievalAugmentor;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.service.V;
+import dev.langchain4j.service.tool.ToolArgumentsErrorHandler;
+import dev.langchain4j.service.tool.ToolExecutionErrorHandler;
 import dev.langchain4j.service.tool.ToolProvider;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.literal.NamedLiteral;
@@ -782,6 +784,43 @@ class CommonAgentCreatorTest {
         assertNotNull(agent);
     }
 
+    @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
+    @RegisterSimpleAgent(
+            toolProviderName = "tp1",
+            toolArgumentsErrorHandlerName = "argsHandler",
+            toolExecutionErrorHandlerName = "execHandler",
+            chatModelName = "#default")
+    interface AgentWithToolErrorHandlers {
+
+        String chat(@V("question") String question);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void create_resolvesNamedToolErrorHandlersWhenAgentHasTools() {
+        Instance<Object> lookup = prepareLookups();
+        Instance<ToolProvider> tp = mock(Instance.class);
+        when(lookup.select(ToolProvider.class, NamedLiteral.of("tp1"))).thenReturn(tp);
+        when(tp.isResolvable()).thenReturn(true);
+        when(tp.get()).thenReturn(mock(ToolProvider.class));
+        Instance<ToolArgumentsErrorHandler> argumentsHandler = mock(Instance.class);
+        when(lookup.select(ToolArgumentsErrorHandler.class, NamedLiteral.of("argsHandler")))
+                .thenReturn(argumentsHandler);
+        when(argumentsHandler.isResolvable()).thenReturn(true);
+        when(argumentsHandler.get()).thenReturn(mock(ToolArgumentsErrorHandler.class));
+        Instance<ToolExecutionErrorHandler> executionHandler = mock(Instance.class);
+        when(lookup.select(ToolExecutionErrorHandler.class, NamedLiteral.of("execHandler")))
+                .thenReturn(executionHandler);
+        when(executionHandler.isResolvable()).thenReturn(true);
+        when(executionHandler.get()).thenReturn(mock(ToolExecutionErrorHandler.class));
+
+        Object agent = CommonAgentCreator.create(lookup, AgentWithToolErrorHandlers.class);
+
+        assertNotNull(agent);
+        verify(argumentsHandler).get();
+        verify(executionHandler).get();
+    }
+
     @SuppressWarnings("unchecked")
     @Test
     void create_resolvesNamedToolFromCdi() {
@@ -1097,7 +1136,10 @@ class CommonAgentCreatorTest {
         when(mcpBuilder.build()).thenReturn(mockProxy);
 
         McpService mcpServiceMock = mock(McpService.class);
-        when(mcpServiceMock.mcpBuilder(mcpClientBean, McpClientAgentWithInputKeys.class))
+        when(mcpServiceMock.mcpBuilder(
+                        argThat(supplier -> supplier.get() == mcpClientBean),
+                        eq(Object.class),
+                        eq(McpClientAgentWithInputKeys.class)))
                 .thenReturn(mcpBuilder);
 
         try (MockedStatic<McpService> mcpStatic = mockStatic(McpService.class)) {
@@ -1133,7 +1175,10 @@ class CommonAgentCreatorTest {
         when(mcpBuilder.build()).thenReturn(mockProxy);
 
         McpService mcpServiceMock = mock(McpService.class);
-        when(mcpServiceMock.mcpBuilder(mcpClientBean, McpClientAgentAsync.class))
+        when(mcpServiceMock.mcpBuilder(
+                        argThat(supplier -> supplier.get() == mcpClientBean),
+                        eq(Object.class),
+                        eq(McpClientAgentAsync.class)))
                 .thenReturn(mcpBuilder);
 
         try (MockedStatic<McpService> mcpStatic = mockStatic(McpService.class)) {

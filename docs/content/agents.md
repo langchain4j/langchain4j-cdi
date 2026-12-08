@@ -50,6 +50,136 @@ Some topologies support callback hooks resolved as CDI beans by name:
 | `outputProviderName` | `Function<AgenticScope, Object>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor |
 | `beforeCallName` | `Consumer<AgenticScope>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner |
 
+## Non-AI Agents
+
+A non-AI agent is a step of an agentic system written in plain Java, with no model call. It needs no stereotype: any
+named CDI bean with a method annotated with LangChain4j's `@Agent` can be listed in `subAgentNames`. The method
+runs on the bean, so it can use injected fields, and its parameters are read from the `AgenticScope` with `@V`.
+
+```java
+@ApplicationScoped
+@Named("priceCalculator")
+public class PriceCalculator {
+
+    @Inject
+    TaxService taxes;
+
+    @Agent(description = "Computes the total price", outputKey = "total")
+    public double total(@V("amount") double amount) {
+        return amount + taxes.taxFor(amount);
+    }
+
+    @ActivationCondition
+    public boolean hasAmount(@V("amount") double amount) {
+        return amount > 0;
+    }
+}
+
+@RegisterSequenceAgent(subAgentNames = {"orderParser", "priceCalculator"}, outputKey = "total")
+public interface OrderAgent {
+    double process(@V("order") String order);
+}
+```
+
+The name, description, output key, `async` and `optional` settings come from `@Agent`. The bean is its own helper
+object: it can declare `@ActivationCondition` and `@AgentListenerSupplier` instance methods, which cannot be
+`private` or `final`.
+
+## Activation Conditions
+
+An activation condition decides whether an agent runs when it is invoked as a sub-agent; when it is false the agent
+is skipped. `activationConditionName` names a `Predicate<AgenticScope>` bean and `activationConditionDescription`
+describes it for logs and reports. Both are available on Decision, A2A, MCP client and human-in-the-loop agents; the
+other topologies declare an `@ActivationCondition` method on a [helper bean](#helper-beans).
+
+```java
+@RegisterHumanInTheLoopAgent(
+    outputKey = "approval",
+    activationConditionName = "needsApproval",
+    activationConditionDescription = "the amount is large"
+)
+public interface ApprovalAgent {
+    static String askUser(AgenticScope scope) { ... }
+}
+```
+
+## A2A Agent Options
+
+`@RegisterA2AAgent` (module `langchain4j-cdi-a2a`) also takes:
+
+| Attribute | Description |
+|-----------|-------------|
+| `tenant` | Tenant of the remote A2A server |
+| `resolutionTimeoutSeconds` | Timeout to resolve the agent card; `-1` keeps the framework default |
+| `clientCustomizerName` | CDI bean name of a `Consumer` of the A2A client builder |
+| `agentCardHeadersName` | CDI bean name of a `Supplier<Map<String, String>>` with the headers sent when fetching the agent card |
+
+Creation fails when `clientCustomizerName` or `agentCardHeadersName` names a bean that cannot be resolved.
+
+## Other Options
+
+| Attribute | Available On | Description |
+|-----------|--------------|-------------|
+| `compensateOnError` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor | When an agent of the hierarchy fails, compensates the previous successful tool invocations that declare a `@CompensateFor` action, in reverse order. Defaults to `false` |
+| `resolutionTimeoutSeconds` | MCP client, A2A | Timeout to resolve the remote tool or agent card; `-1` keeps the framework default |
+
+## Helper Beans
+
+`helperNames` lists CDI beans used as LangChain4j *helper objects* of the agent. Their instance methods carry the
+LangChain4j declarative helper annotations and can use injected fields, where the plain declarative API needs
+`static` methods on the agent interface. Parameters are resolved as for the static form, for example from the
+`AgenticScope` with `@V`.
+
+```java
+@ApplicationScoped
+@Named("reviewHelpers")
+public class ReviewHelpers {
+
+    @Inject
+    ReviewPolicy policy;
+
+    @ExitCondition
+    public boolean goodEnough(@V("score") double score) {
+        return score >= policy.minimumScore();
+    }
+
+    @Output
+    public String output(@V("draft") String draft) {
+        return draft;
+    }
+}
+
+@RegisterLoopAgent(
+    subAgentNames = {"scorer", "editor"},
+    maxIterations = 5,
+    helperNames = {"reviewHelpers"}
+)
+public interface ReviewLoop {
+    String review(@V("draft") String draft);
+}
+```
+
+| Topology | Helper annotations |
+|----------|--------------------|
+| Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor | `@Output`, `@ErrorHandler`, `@BeforeCall`, `@AgentListenerSupplier`, `@ActivationCondition` |
+| Loop | `@ExitCondition` |
+| Parallel, ParallelMapper | `@ParallelExecutor` |
+| Planner | `@PlannerSupplier` |
+| Supervisor | `@ChatModelSupplier`, `@ChatMemoryProviderSupplier`, `@SupervisorRequest` |
+| Simple (entry method annotated with `@Agent`) | `@ChatModelSupplier`, `@ToolsSupplier`, `@ToolProviderSupplier`, `@ChatMemorySupplier` and the other AI agent suppliers |
+| Decision | `@DecisionModelSupplier`, `@DecisionThresholdSupplier`, `@AgentListenerSupplier`, `@ActivationCondition` |
+
+Rules:
+
+- A helper method cannot be `private` or `final`: the container proxy could not override it.
+- The beans are looked up once, when the agent is created, and shared by all its invocations. Use a normal scope
+  such as `@ApplicationScoped`, or make the bean thread-safe.
+- An agent has one helper per annotation: declaring the same annotation on a static method of the interface and on a
+  helper bean, or on two helper beans, fails at creation.
+- Do not configure the same hook both with a helper method and with a `*Name` attribute.
+- `helperNames` is not available on A2A, MCP client and human-in-the-loop agents, and is ignored with a warning on a
+  simple agent whose entry method is not annotated with `@Agent`.
+
 ## Example: Sequence Agent
 
 ```java
@@ -79,8 +209,30 @@ public interface ResearchAgent {}
 ```java
 @RegisterConditionalAgent(
     name = "router",
-    routerName = "intentRouter",
-    subAgentNames = {"faqAgent", "bookingAgent", "supportAgent"}
+    subAgentNames = {"faqAgent", "bookingAgent"},
+    conditionNames = {"isQuestion", "isBooking"},
+    conditionDescriptions = {"the request is a question", "the request is a booking"},
+    otherwiseSubAgentName = "supportAgent"
 )
-public interface RouterAgent {}
+public interface RouterAgent {
+    String route(@V("request") String request);
+}
+
+@ApplicationScoped
+public class RouterConditions {
+
+    @Produces
+    @Named("isBooking")
+    Predicate<AgenticScope> isBooking() {
+        return scope -> "booking".equals(scope.readState("intent"));
+    }
+}
 ```
+
+`conditionNames` names one `Predicate<AgenticScope>` bean per sub-agent, in the order of `subAgentNames`. A sub-agent
+runs only when its condition is true; a blank entry makes it run always. Without `conditionNames` every sub-agent
+runs. Creation fails when the number of conditions differs from the number of sub-agents, or when a condition bean
+cannot be resolved.
+
+`otherwiseSubAgentName` names the sub-agent that runs when none of the conditions is true. It requires
+`conditionNames`, and never runs when one of them is blank, since a blank condition is always true.

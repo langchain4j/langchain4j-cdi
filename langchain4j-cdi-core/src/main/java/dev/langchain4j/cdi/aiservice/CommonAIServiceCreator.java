@@ -100,6 +100,15 @@ public class CommonAIServiceCreator {
             LOGGER.fine("Tools " + tools);
             builder.tools(tools);
         }
+        if ((toolProvider != null && toolProvider.isResolvable()) || annotation.tools().length > 0) {
+            ToolErrorHandlers toolErrorHandlers = ToolErrorHandlers.resolve(
+                    lookup,
+                    annotation.toolArgumentsErrorHandlerName(),
+                    annotation.toolExecutionErrorHandlerName(),
+                    interfaceClass.getSimpleName());
+            builder.toolArgumentsErrorHandler(toolErrorHandlers.argumentsErrorHandler());
+            builder.toolExecutionErrorHandler(toolErrorHandlers.executionErrorHandler());
+        }
         Instance<ChatMemory> chatMemory =
                 CdiLookupHelper.getInstance(lookup, ChatMemory.class, annotation.chatMemoryName());
         if (chatMemory != null && chatMemory.isResolvable()) {

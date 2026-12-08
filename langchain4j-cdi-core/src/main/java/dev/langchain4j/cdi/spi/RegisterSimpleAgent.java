@@ -89,6 +89,16 @@ public @interface RegisterSimpleAgent {
      */
     String agentListenerName() default "";
 
+    /**
+     * CDI bean names of the helper objects of this agent: beans whose instance methods carry the LangChain4j
+     * declarative helper annotations (for example {@code @Output}, {@code @ErrorHandler} or
+     * {@code @AgentListenerSupplier}) and configure this agent, like the static methods of the agent interface do. A
+     * helper method cannot be private or final. Supports expressions.
+     *
+     * @return the helper bean names
+     */
+    String[] helperNames() default {};
+
     // TODO: add errorHandlerName when AgentBuilder exposes errorHandler()
 
     /**
@@ -129,6 +139,25 @@ public @interface RegisterSimpleAgent {
      * @return the tool provider bean name
      */
     String toolProviderName() default "";
+
+    /**
+     * Name of a CDI {@link dev.langchain4j.service.tool.ToolArgumentsErrorHandler} bean, called when the LLM generates
+     * invalid arguments for a tool. Blank installs the handler LangChain4j recommends, which sends the error to the LLM
+     * so that it can retry. Only applies when the agent has tools.
+     *
+     * @return the tool arguments error handler bean name
+     */
+    String toolArgumentsErrorHandlerName() default "";
+
+    /**
+     * Name of a CDI {@link dev.langchain4j.service.tool.ToolExecutionErrorHandler} bean, called when a tool throws.
+     * Blank installs the handler LangChain4j recommends, which fails the invocation unless the exception implements
+     * {@code dev.langchain4j.exception.ToolErrorVisibleToLlm}, in which case its message is sent to the LLM. Only
+     * applies when the agent has tools.
+     *
+     * @return the tool execution error handler bean name
+     */
+    String toolExecutionErrorHandlerName() default "";
 
     /**
      * CDI bean name of the chat memory. Blank means no chat memory is wired.
