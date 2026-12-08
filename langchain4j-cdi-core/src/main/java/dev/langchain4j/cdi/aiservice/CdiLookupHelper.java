@@ -102,6 +102,36 @@ public final class CdiLookupHelper {
     }
 
     /**
+     * Resolve a named bean whose declared type is parameterized (for example {@code Predicate<AgenticScope>}). Some
+     * containers do not match a raw type lookup against such a bean, so when the lookup by raw type fails the bean is
+     * looked up by name only and checked against the raw type.
+     *
+     * @param <X> the raw type
+     * @param lookup the CDI {@link Instance} used for bean resolution
+     * @param name the bean name, possibly an expression
+     * @param rawType the raw type the bean must implement
+     * @return the bean, or {@code null} if the name is blank or no bean of that name implements the type
+     */
+    public static <X> X resolveByRawType(Instance<Object> lookup, String name, Class<X> rawType) {
+        String resolved = resolveExpression(name);
+        if (!hasText(resolved)) {
+            return null;
+        }
+        X bean = resolveSingle(lookup, rawType, resolved);
+        if (bean != null) {
+            return bean;
+        }
+        Instance<Object> named = lookup.select(Object.class, NamedLiteral.of(resolved));
+        if (named != null && named.isResolvable()) {
+            Object candidate = named.get();
+            if (rawType.isInstance(candidate)) {
+                return rawType.cast(candidate);
+            }
+        }
+        return null;
+    }
+
+    /**
      * Resolve guardrail instances by class. For each class, first attempts CDI lookup; if the bean is not resolvable,
      * falls back to instantiation via the no-arg constructor. Classes without a no-arg constructor are skipped silently
      * (FINE log). Other instantiation failures are skipped with a WARNING log.

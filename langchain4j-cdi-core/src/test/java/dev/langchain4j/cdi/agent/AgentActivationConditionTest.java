@@ -1,0 +1,150 @@
+package dev.langchain4j.cdi.agent;
+
+import static dev.langchain4j.cdi.agent.TestLookup.bind;
+import static dev.langchain4j.cdi.agent.TestLookup.lookup;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import dev.langchain4j.agentic.Agent;
+import dev.langchain4j.agentic.declarative.ActivationCondition;
+import dev.langchain4j.agentic.internal.McpClientBuilder;
+import dev.langchain4j.agentic.internal.McpService;
+import dev.langchain4j.agentic.scope.AgenticScope;
+import dev.langchain4j.cdi.spi.RegisterHumanInTheLoopAgent;
+import dev.langchain4j.cdi.spi.RegisterMcpClientAgent;
+import dev.langchain4j.cdi.spi.RegisterSequenceAgent;
+import dev.langchain4j.service.V;
+import jakarta.enterprise.inject.Instance;
+import java.util.function.Predicate;
+import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+
+/** Tests the activation conditions of agents used as sub-agents. */
+class AgentActivationConditionTest {
+
+    public static class Counter {
+
+        @Agent(outputKey = "count")
+        public int increment(@V("count") int count) {
+            return count + 1;
+        }
+    }
+
+    public static class InnerHelpers {
+
+        @ActivationCondition
+        public boolean enabled(@V("enabled") boolean enabled) {
+            return enabled;
+        }
+    }
+
+    @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
+    @RegisterHumanInTheLoopAgent(
+            outputKey = "approval",
+            activationConditionName = "needsApproval",
+            activationConditionDescription = "the amount is large")
+    public interface Approval {
+
+        static String askUser(AgenticScope scope) {
+            return "approved";
+        }
+    }
+
+    @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
+    @RegisterSequenceAgent(
+            subAgentNames = {"approval"},
+            outputKey = "approval")
+    interface PaymentFlow {
+
+        String pay(@V("amount") int amount);
+    }
+
+    @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
+    @RegisterSequenceAgent(
+            subAgentNames = {"counter"},
+            outputKey = "count",
+            helperNames = {"innerHelpers"})
+    public interface InnerSequence {
+
+        int count(@V("count") int count);
+    }
+
+    @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
+    @RegisterSequenceAgent(
+            subAgentNames = {"inner"},
+            outputKey = "count")
+    interface OuterSequence {
+
+        int count(@V("count") int count, @V("enabled") boolean enabled);
+    }
+
+    @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
+    @RegisterMcpClientAgent(
+            mcpClientName = "myMcpClient",
+            mcpToolName = "web_search",
+            activationConditionName = "needsSearch",
+            activationConditionDescription = "a search is needed")
+    interface ConditionalMcpAgent {
+
+        String search(@V("query") String query);
+    }
+
+    @Test
+    void humanInTheLoopSubAgent_runsOnlyWhenItsConditionIsTrue() {
+        Instance<Object> lookup = lookup();
+        Predicate<AgenticScope> needsApproval = scope -> (int) scope.readState("amount") > 100;
+        bind(lookup, "needsApproval", needsApproval);
+        bind(lookup, "approval", CommonAgentCreator.create(lookup, Approval.class));
+
+        PaymentFlow flow = CommonAgentCreator.create(lookup, PaymentFlow.class);
+
+        assertEquals("approved", flow.pay(500));
+        assertNull(flow.pay(5));
+    }
+
+    @Test
+    void conditionOfAnAgentBean_isKeptWhenItIsUsedAsSubAgent() {
+        Instance<Object> lookup = lookup();
+        bind(lookup, "counter", new Counter());
+        bind(lookup, "innerHelpers", new InnerHelpers());
+        bind(lookup, "inner", CommonAgentCreator.create(lookup, InnerSequence.class));
+
+        OuterSequence outer = CommonAgentCreator.create(lookup, OuterSequence.class);
+
+        assertEquals(1, outer.count(0, true));
+        assertEquals(0, outer.count(0, false));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void mcpClientAgent_passesItsConditionToTheBuilder() {
+        Instance<Object> lookup = lookup();
+        Predicate<AgenticScope> needsSearch = scope -> true;
+        bind(lookup, "needsSearch", needsSearch);
+        bind(lookup, "myMcpClient", new Object());
+
+        McpClientBuilder<ConditionalMcpAgent> mcpBuilder = mock(McpClientBuilder.class);
+        when(mcpBuilder.toolName(anyString())).thenReturn(mcpBuilder);
+        when(mcpBuilder.async(anyBoolean())).thenReturn(mcpBuilder);
+        when(mcpBuilder.build()).thenReturn(mock(ConditionalMcpAgent.class));
+        McpService mcpService = mock(McpService.class);
+        when(mcpService.mcpBuilder(any(), eq(Object.class), eq(ConditionalMcpAgent.class)))
+                .thenReturn(mcpBuilder);
+
+        try (MockedStatic<McpService> mcpStatic = mockStatic(McpService.class)) {
+            mcpStatic.when(McpService::get).thenReturn(mcpService);
+
+            CommonAgentCreator.create(lookup, ConditionalMcpAgent.class);
+
+            verify(mcpBuilder).activationCondition("a search is needed", needsSearch);
+        }
+    }
+}

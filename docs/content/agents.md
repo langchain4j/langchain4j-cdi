@@ -50,6 +50,37 @@ Some topologies support callback hooks resolved as CDI beans by name:
 | `outputProviderName` | `Function<AgenticScope, Object>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor |
 | `beforeCallName` | `Consumer<AgenticScope>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner |
 
+## Activation Conditions
+
+An activation condition decides whether an agent runs when it is invoked as a sub-agent; when it is false the agent
+is skipped. `activationConditionName` names a `Predicate<AgenticScope>` bean and `activationConditionDescription`
+describes it for logs and reports. Both are available on Decision, A2A, MCP client and human-in-the-loop agents; the
+other topologies declare an `@ActivationCondition` method on a [helper bean](#helper-beans).
+
+```java
+@RegisterHumanInTheLoopAgent(
+    outputKey = "approval",
+    activationConditionName = "needsApproval",
+    activationConditionDescription = "the amount is large"
+)
+public interface ApprovalAgent {
+    static String askUser(AgenticScope scope) { ... }
+}
+```
+
+## A2A Agent Options
+
+`@RegisterA2AAgent` (module `langchain4j-cdi-a2a`) also takes:
+
+| Attribute | Description |
+|-----------|-------------|
+| `tenant` | Tenant of the remote A2A server |
+| `resolutionTimeoutSeconds` | Timeout to resolve the agent card; `-1` keeps the framework default |
+| `clientCustomizerName` | CDI bean name of a `Consumer` of the A2A client builder |
+| `agentCardHeadersName` | CDI bean name of a `Supplier<Map<String, String>>` with the headers sent when fetching the agent card |
+
+Creation fails when `clientCustomizerName` or `agentCardHeadersName` names a bean that cannot be resolved.
+
 ## Helper Beans
 
 `helperNames` lists CDI beans used as LangChain4j *helper objects* of the agent. Their instance methods carry the
@@ -136,8 +167,30 @@ public interface ResearchAgent {}
 ```java
 @RegisterConditionalAgent(
     name = "router",
-    routerName = "intentRouter",
-    subAgentNames = {"faqAgent", "bookingAgent", "supportAgent"}
+    subAgentNames = {"faqAgent", "bookingAgent"},
+    conditionNames = {"isQuestion", "isBooking"},
+    conditionDescriptions = {"the request is a question", "the request is a booking"},
+    otherwiseSubAgentName = "supportAgent"
 )
-public interface RouterAgent {}
+public interface RouterAgent {
+    String route(@V("request") String request);
+}
+
+@ApplicationScoped
+public class RouterConditions {
+
+    @Produces
+    @Named("isBooking")
+    Predicate<AgenticScope> isBooking() {
+        return scope -> "booking".equals(scope.readState("intent"));
+    }
+}
 ```
+
+`conditionNames` names one `Predicate<AgenticScope>` bean per sub-agent, in the order of `subAgentNames`. A sub-agent
+runs only when its condition is true; a blank entry makes it run always. Without `conditionNames` every sub-agent
+runs. Creation fails when the number of conditions differs from the number of sub-agents, or when a condition bean
+cannot be resolved.
+
+`otherwiseSubAgentName` names the sub-agent that runs when none of the conditions is true. It requires
+`conditionNames`, and never runs when one of them is blank, since a blank condition is always true.

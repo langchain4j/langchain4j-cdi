@@ -113,4 +113,28 @@ public @interface RegisterConditionalAgent {
      * @return the sub-agent names
      */
     String[] subAgentNames() default {};
+
+    /**
+     * CDI bean names of the conditions of the sub-agents: {@code Predicate<AgenticScope>} beans, one per entry of
+     * {@link #subAgentNames()}, in the same order. A sub-agent runs only when its condition is true; a blank entry
+     * makes it run always. When empty, every sub-agent runs. Supports expressions.
+     *
+     * @return the condition bean names
+     */
+    String[] conditionNames() default {};
+
+    /**
+     * Descriptions of the conditions, one per entry of {@link #conditionNames()}, in the same order. Optional.
+     *
+     * @return the condition descriptions
+     */
+    String[] conditionDescriptions() default {};
+
+    /**
+     * CDI bean name of the sub-agent that runs when none of the conditions of {@link #conditionNames()} is true.
+     * Requires {@link #conditionNames()}. Supports expressions.
+     *
+     * @return the name of the otherwise sub-agent
+     */
+    String otherwiseSubAgentName() default "";
 }
