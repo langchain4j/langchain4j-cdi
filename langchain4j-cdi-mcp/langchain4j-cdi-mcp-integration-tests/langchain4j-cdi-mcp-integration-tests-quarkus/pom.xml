@@ -138,6 +138,17 @@
             <artifactId>langchain4j-mcp</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- AI service side of McpToolProviderIntegrationTest: @RegisterAIService and config-created plugin beans -->
+        <dependency>
+            <groupId>dev.langchain4j.cdi</groupId>
+            <artifactId>langchain4j-cdi-build-compatible-ext</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>dev.langchain4j.cdi.mp</groupId>
+            <artifactId>langchain4j-cdi-config</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>

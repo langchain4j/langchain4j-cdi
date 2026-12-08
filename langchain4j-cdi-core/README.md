@@ -40,6 +40,8 @@ Notes:
 - An empty/blank name means "ignore" the corresponding dependency.
 - If `toolProviderName` is provided and resolvable, it is preferred. Otherwise, if the `tools` array is not empty, each class is instantiated via a no-args constructor and registered as a tool.
 
+- When the AI service has tools, `toolArgumentsErrorHandlerName` and `toolExecutionErrorHandlerName` name the `ToolArgumentsErrorHandler` and `ToolExecutionErrorHandler` beans to use. Left blank, the handlers LangChain4j recommends are installed (an `INFO` message says so): errors in the tool arguments are sent to the LLM, and a tool exception fails the invocation unless it implements `ToolErrorVisibleToLlm`.
+
 ## Create the AI Service proxy
 
 In most cases, this module is used by a CDI extension (see sub-modules) that automatically creates AI Service beans. If you need to do it manually (e.g., in a test), use:
