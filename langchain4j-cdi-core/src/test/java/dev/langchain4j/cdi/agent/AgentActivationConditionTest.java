@@ -23,6 +23,7 @@ import dev.langchain4j.cdi.spi.RegisterMcpClientAgent;
 import dev.langchain4j.cdi.spi.RegisterSequenceAgent;
 import dev.langchain4j.service.V;
 import jakarta.enterprise.inject.Instance;
+import java.time.Duration;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
@@ -90,6 +91,7 @@ class AgentActivationConditionTest {
     @RegisterMcpClientAgent(
             mcpClientName = "myMcpClient",
             mcpToolName = "web_search",
+            resolutionTimeoutSeconds = 20,
             activationConditionName = "needsSearch",
             activationConditionDescription = "a search is needed")
     interface ConditionalMcpAgent {
@@ -125,7 +127,7 @@ class AgentActivationConditionTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void mcpClientAgent_passesItsConditionToTheBuilder() {
+    void mcpClientAgent_passesItsConditionAndResolutionTimeoutToTheBuilder() {
         Instance<Object> lookup = lookup();
         Predicate<AgenticScope> needsSearch = scope -> true;
         bind(lookup, "needsSearch", needsSearch);
@@ -145,6 +147,7 @@ class AgentActivationConditionTest {
             CommonAgentCreator.create(lookup, ConditionalMcpAgent.class);
 
             verify(mcpBuilder).activationCondition("a search is needed", needsSearch);
+            verify(mcpBuilder).resolutionTimeout(Duration.ofSeconds(20));
         }
     }
 }

@@ -119,6 +119,14 @@ public @interface RegisterPlannerAgent {
     String[] subAgentNames() default {};
 
     /**
+     * Whether a failure of any agent in the hierarchy compensates the previous successful tool invocations that declare
+     * a {@code @CompensateFor} action, in reverse order.
+     *
+     * @return {@code true} to enable cross-agent compensation
+     */
+    boolean compensateOnError() default false;
+
+    /**
      * CDI bean name of the Planner implementation. Blank means the interface must declare a @PlannerSupplier method.
      *
      * @return the planner bean name

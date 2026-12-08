@@ -113,6 +113,14 @@ public @interface RegisterLoopAgent {
     String[] subAgentNames() default {};
 
     /**
+     * Whether a failure of any agent in the hierarchy compensates the previous successful tool invocations that declare
+     * a {@code @CompensateFor} action, in reverse order.
+     *
+     * @return {@code true} to enable cross-agent compensation
+     */
+    boolean compensateOnError() default false;
+
+    /**
      * Maximum number of loop iterations.
      *
      * @return the maximum iteration count

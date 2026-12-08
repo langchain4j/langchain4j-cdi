@@ -83,6 +83,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.Type;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -329,6 +330,9 @@ public class CommonAgentCreator {
                 ? AgenticServices.sequenceBuilder(interfaceClass)
                 : new SequentialAgentServiceImpl<>(
                         interfaceClass, agenticMethod(interfaceClass, SequenceAgent.class), helpers);
+        if (ann.compensateOnError()) {
+            sequenceBuilder.compensateOnError(true);
+        }
         return buildComposed(
                 sequenceBuilder,
                 ann.name(),
@@ -355,6 +359,9 @@ public class CommonAgentCreator {
                 ann.exitConditionDescription(),
                 ann.testAfterEachIteration(),
                 lookup);
+        if (ann.compensateOnError()) {
+            loopBuilder.compensateOnError(true);
+        }
         return buildComposed(
                 loopBuilder,
                 ann.name(),
@@ -376,6 +383,9 @@ public class CommonAgentCreator {
                 ? AgenticServices.parallelBuilder(interfaceClass)
                 : new ParallelAgentServiceImpl<>(
                         interfaceClass, agenticMethod(interfaceClass, ParallelAgent.class), helpers);
+        if (ann.compensateOnError()) {
+            parallelBuilder.compensateOnError(true);
+        }
         return buildComposed(
                 parallelBuilder,
                 ann.name(),
@@ -403,6 +413,9 @@ public class CommonAgentCreator {
                 : new ParallelMapperServiceImpl<>(
                         interfaceClass, agenticMethod(interfaceClass, ParallelMapperAgent.class), helpers);
         mapperBuilder.itemsProvider(itemsKey);
+        if (ann.compensateOnError()) {
+            mapperBuilder.compensateOnError(true);
+        }
         return buildComposed(
                 mapperBuilder,
                 ann.name(),
@@ -431,6 +444,9 @@ public class CommonAgentCreator {
         }
         if (conditionalSubAgents) {
             applyConditionalSubAgents(conditionalBuilder, ann, interfaceClass, lookup);
+        }
+        if (ann.compensateOnError()) {
+            conditionalBuilder.compensateOnError(true);
         }
         return buildComposed(
                 conditionalBuilder,
@@ -512,6 +528,9 @@ public class CommonAgentCreator {
         if (chatMemoryProvider != null) {
             builder.chatMemoryProvider(chatMemoryProvider);
         }
+        if (ann.compensateOnError()) {
+            builder.compensateOnError(true);
+        }
         builder.maxAgentsInvocations(ann.maxAgentsInvocations());
         builder.contextGenerationStrategy(ann.supervisorContextStrategy());
         builder.responseStrategy(ann.supervisorResponseStrategy());
@@ -549,6 +568,9 @@ public class CommonAgentCreator {
                 ? AgenticServices.plannerBuilder(interfaceClass)
                 : new PlannerBasedServiceImpl<>(interfaceClass, agenticMethod(interfaceClass, null), helpers);
         applyPlanner(plannerBuilder, ann.plannerName(), interfaceClass, lookup);
+        if (ann.compensateOnError()) {
+            plannerBuilder.compensateOnError(true);
+        }
         return buildComposed(
                 plannerBuilder,
                 ann.name(),
@@ -594,6 +616,9 @@ public class CommonAgentCreator {
         // The bean is looked up as Object, so the framework checks the actual instance when the client is first used
         var builder = McpService.get().mcpBuilder(clientInstance::get, Object.class, interfaceClass);
         builder.toolName(toolName);
+        if (ann.resolutionTimeoutSeconds() != -1) {
+            builder.resolutionTimeout(Duration.ofSeconds(ann.resolutionTimeoutSeconds()));
+        }
         if (ann.mcpInputKeys().length > 0) {
             builder.inputKeys(ann.mcpInputKeys());
         }
