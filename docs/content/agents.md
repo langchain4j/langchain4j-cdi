@@ -24,6 +24,7 @@ LangChain4j CDI provides 12 per-topology stereotype annotations for wiring agent
 | `@RegisterMcpClientAgent` | MCP client consuming external servers |
 | `@RegisterHumanInTheLoopAgent` | Human approval in agent flow |
 | `@RegisterDecisionAgent` | Decision agent execution |
+| `@RegisterRegistryAgent` | Agent taken already built from the LangChain4j `AgentsRegistry` |
 
 ## Common Attributes
 
@@ -84,6 +85,27 @@ public interface OrderAgent {
 The name, description, output key, `async` and `optional` settings come from `@Agent`. The bean is its own helper
 object: it can declare `@ActivationCondition` and `@AgentListenerSupplier` instance methods, which cannot be
 `private` or `final`.
+
+## Registry Agents
+
+`@RegisterRegistryAgent` exposes as a CDI bean an agent taken already built from the LangChain4j `AgentsRegistry`,
+whose providers are discovered through `ServiceLoader`. `registryName` is the name of the agent in the registry and
+`name` the CDI bean name used in `subAgentNames`.
+
+```java
+@RegisterRegistryAgent(name = "translator", registryName = "shared-translator")
+public interface TranslatorAgent {}
+
+@RegisterSequenceAgent(subAgentNames = {"writer", "translator"}, outputKey = "translation")
+public interface PublishingAgent {
+    String publish(@V("topic") String topic);
+}
+```
+
+The name, description, output key and the other settings are the ones of the agent in the registry, so the
+annotation has no such attributes. Creation fails when the registry has no agent of that name. The bean is meant to
+be used as a sub-agent: calling a method of the interface directly works only if the registered agent implements
+that interface.
 
 ## Activation Conditions
 

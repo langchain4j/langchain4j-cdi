@@ -12,6 +12,7 @@ import dev.langchain4j.cdi.spi.RegisterMcpClientAgent;
 import dev.langchain4j.cdi.spi.RegisterParallelAgent;
 import dev.langchain4j.cdi.spi.RegisterParallelMapperAgent;
 import dev.langchain4j.cdi.spi.RegisterPlannerAgent;
+import dev.langchain4j.cdi.spi.RegisterRegistryAgent;
 import dev.langchain4j.cdi.spi.RegisterSequenceAgent;
 import dev.langchain4j.cdi.spi.RegisterSimpleAgent;
 import dev.langchain4j.cdi.spi.RegisterSupervisorAgent;
@@ -103,7 +104,8 @@ public class LangChain4JAIServicePortableExtension implements Extension {
                         RegisterA2AAgent.class,
                         RegisterMcpClientAgent.class,
                         RegisterHumanInTheLoopAgent.class,
-                        RegisterDecisionAgent.class
+                        RegisterDecisionAgent.class,
+                        RegisterRegistryAgent.class
                     })
                     ProcessAnnotatedType<T> pat) {
         if (pat.getAnnotatedType().getJavaClass().isInterface()) {

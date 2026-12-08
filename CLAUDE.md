@@ -54,8 +54,8 @@ mvn spotless:apply -pl '!examples/payara-car-booking'
 **langchain4j-cdi-core**: Foundation of the CDI integration
 - `@RegisterAIService` stereotype annotation for declaring AI service interfaces
 - `CommonAIServiceCreator` utility for building AI service proxies from CDI beans
-- 11 per-topology agent stereotype annotations (`@RegisterSimpleAgent`, `@RegisterSequenceAgent`, `@RegisterLoopAgent`, `@RegisterParallelAgent`, `@RegisterParallelMapperAgent`, `@RegisterConditionalAgent`, `@RegisterSupervisorAgent`, `@RegisterPlannerAgent`, `@RegisterA2AAgent`, `@RegisterMcpClientAgent`, `@RegisterHumanInTheLoopAgent`)
-- `CommonAgentCreator` utility for building agent proxies across all 11 topologies
+- 11 per-topology agent stereotype annotations (`@RegisterSimpleAgent`, `@RegisterSequenceAgent`, `@RegisterLoopAgent`, `@RegisterParallelAgent`, `@RegisterParallelMapperAgent`, `@RegisterConditionalAgent`, `@RegisterSupervisorAgent`, `@RegisterPlannerAgent`, `@RegisterA2AAgent`, `@RegisterMcpClientAgent`, `@RegisterHumanInTheLoopAgent`), plus `@RegisterDecisionAgent` and `@RegisterRegistryAgent` (an agent taken already built from the LangChain4j `AgentsRegistry`)
+- `CommonAgentCreator` utility for building agent proxies across all topologies
 - `AgentTopologyType` enum defining available orchestration patterns
 - `A2AAgentBuilder` SPI for pluggable A2A topology implementation (loaded via `ServiceLoader`)
 - `LLMConfig` and `LLMConfigProvider` configuration API and SPI

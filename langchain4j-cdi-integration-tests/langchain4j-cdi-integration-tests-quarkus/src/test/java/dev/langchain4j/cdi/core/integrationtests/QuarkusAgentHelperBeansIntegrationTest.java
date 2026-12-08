@@ -44,4 +44,15 @@ public class QuarkusAgentHelperBeansIntegrationTest {
                     .isEqualTo("5");
         }
     }
+
+    @Test
+    public void testRegistryAgentRunsAsSubAgent() {
+        try (Client client = ClientBuilder.newClient()) {
+            String result = client.target("http://localhost:" + port + "/registry-agent/0")
+                    .request(MediaType.TEXT_PLAIN)
+                    .get(String.class);
+
+            assertThat(result).isEqualTo("Agent[registeredCounter]:2");
+        }
+    }
 }
