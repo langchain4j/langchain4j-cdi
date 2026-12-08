@@ -50,6 +50,41 @@ Some topologies support callback hooks resolved as CDI beans by name:
 | `outputProviderName` | `Function<AgenticScope, Object>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor |
 | `beforeCallName` | `Consumer<AgenticScope>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner |
 
+## Non-AI Agents
+
+A non-AI agent is a step of an agentic system written in plain Java, with no model call. It needs no stereotype: any
+named CDI bean with a method annotated with LangChain4j's `@Agent` can be listed in `subAgentNames`. The method
+runs on the bean, so it can use injected fields, and its parameters are read from the `AgenticScope` with `@V`.
+
+```java
+@ApplicationScoped
+@Named("priceCalculator")
+public class PriceCalculator {
+
+    @Inject
+    TaxService taxes;
+
+    @Agent(description = "Computes the total price", outputKey = "total")
+    public double total(@V("amount") double amount) {
+        return amount + taxes.taxFor(amount);
+    }
+
+    @ActivationCondition
+    public boolean hasAmount(@V("amount") double amount) {
+        return amount > 0;
+    }
+}
+
+@RegisterSequenceAgent(subAgentNames = {"orderParser", "priceCalculator"}, outputKey = "total")
+public interface OrderAgent {
+    double process(@V("order") String order);
+}
+```
+
+The name, description, output key, `async` and `optional` settings come from `@Agent`. The bean is its own helper
+object: it can declare `@ActivationCondition` and `@AgentListenerSupplier` instance methods, which cannot be
+`private` or `final`.
+
 ## Activation Conditions
 
 An activation condition decides whether an agent runs when it is invoked as a sub-agent; when it is false the agent

@@ -31,4 +31,17 @@ public class QuarkusAgentHelperBeansIntegrationTest {
             assertThat(response.readEntity(String.class)).isEqualTo("stopped at 3 of 3");
         }
     }
+
+    @Test
+    public void testNonAiAgentBeanRunsAsSubAgent() {
+        try (Client client = ClientBuilder.newClient()) {
+            String base = "http://localhost:" + port + "/helper-loop/non-ai/";
+
+            // below the limit of 3 the bean adds it; at or above, its activation condition skips it
+            assertThat(client.target(base + 0).request(MediaType.TEXT_PLAIN).get(String.class))
+                    .isEqualTo("3");
+            assertThat(client.target(base + 5).request(MediaType.TEXT_PLAIN).get(String.class))
+                    .isEqualTo("5");
+        }
+    }
 }
