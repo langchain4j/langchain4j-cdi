@@ -50,6 +50,63 @@ Some topologies support callback hooks resolved as CDI beans by name:
 | `outputProviderName` | `Function<AgenticScope, Object>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor |
 | `beforeCallName` | `Consumer<AgenticScope>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner |
 
+## Helper Beans
+
+`helperNames` lists CDI beans used as LangChain4j *helper objects* of the agent. Their instance methods carry the
+LangChain4j declarative helper annotations and can use injected fields, where the plain declarative API needs
+`static` methods on the agent interface. Parameters are resolved as for the static form, for example from the
+`AgenticScope` with `@V`.
+
+```java
+@ApplicationScoped
+@Named("reviewHelpers")
+public class ReviewHelpers {
+
+    @Inject
+    ReviewPolicy policy;
+
+    @ExitCondition
+    public boolean goodEnough(@V("score") double score) {
+        return score >= policy.minimumScore();
+    }
+
+    @Output
+    public String output(@V("draft") String draft) {
+        return draft;
+    }
+}
+
+@RegisterLoopAgent(
+    subAgentNames = {"scorer", "editor"},
+    maxIterations = 5,
+    helperNames = {"reviewHelpers"}
+)
+public interface ReviewLoop {
+    String review(@V("draft") String draft);
+}
+```
+
+| Topology | Helper annotations |
+|----------|--------------------|
+| Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor | `@Output`, `@ErrorHandler`, `@BeforeCall`, `@AgentListenerSupplier`, `@ActivationCondition` |
+| Loop | `@ExitCondition` |
+| Parallel, ParallelMapper | `@ParallelExecutor` |
+| Planner | `@PlannerSupplier` |
+| Supervisor | `@ChatModelSupplier`, `@ChatMemoryProviderSupplier`, `@SupervisorRequest` |
+| Simple (entry method annotated with `@Agent`) | `@ChatModelSupplier`, `@ToolsSupplier`, `@ToolProviderSupplier`, `@ChatMemorySupplier` and the other AI agent suppliers |
+| Decision | `@DecisionModelSupplier`, `@DecisionThresholdSupplier`, `@AgentListenerSupplier`, `@ActivationCondition` |
+
+Rules:
+
+- A helper method cannot be `private` or `final`: the container proxy could not override it.
+- The beans are looked up once, when the agent is created, and shared by all its invocations. Use a normal scope
+  such as `@ApplicationScoped`, or make the bean thread-safe.
+- An agent has one helper per annotation: declaring the same annotation on a static method of the interface and on a
+  helper bean, or on two helper beans, fails at creation.
+- Do not configure the same hook both with a helper method and with a `*Name` attribute.
+- `helperNames` is not available on A2A, MCP client and human-in-the-loop agents, and is ignored with a warning on a
+  simple agent whose entry method is not annotated with `@Agent`.
+
 ## Example: Sequence Agent
 
 ```java
