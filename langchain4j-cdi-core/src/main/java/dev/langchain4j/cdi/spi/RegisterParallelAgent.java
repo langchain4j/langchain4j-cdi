@@ -111,4 +111,12 @@ public @interface RegisterParallelAgent {
      * @return the sub-agent names
      */
     String[] subAgentNames() default {};
+
+    /**
+     * Whether a failure of any agent in the hierarchy compensates the previous successful tool invocations that declare
+     * a {@code @CompensateFor} action, in reverse order.
+     *
+     * @return {@code true} to enable cross-agent compensation
+     */
+    boolean compensateOnError() default false;
 }

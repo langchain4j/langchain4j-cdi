@@ -81,6 +81,13 @@ public interface ApprovalAgent {
 
 Creation fails when `clientCustomizerName` or `agentCardHeadersName` names a bean that cannot be resolved.
 
+## Other Options
+
+| Attribute | Available On | Description |
+|-----------|--------------|-------------|
+| `compensateOnError` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor | When an agent of the hierarchy fails, compensates the previous successful tool invocations that declare a `@CompensateFor` action, in reverse order. Defaults to `false` |
+| `resolutionTimeoutSeconds` | MCP client, A2A | Timeout to resolve the remote tool or agent card; `-1` keeps the framework default |
+
 ## Helper Beans
 
 `helperNames` lists CDI beans used as LangChain4j *helper objects* of the agent. Their instance methods carry the

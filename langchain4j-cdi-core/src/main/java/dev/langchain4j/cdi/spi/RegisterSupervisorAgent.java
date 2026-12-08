@@ -110,6 +110,14 @@ public @interface RegisterSupervisorAgent {
     String[] subAgentNames() default {};
 
     /**
+     * Whether a failure of any agent in the hierarchy compensates the previous successful tool invocations that declare
+     * a {@code @CompensateFor} action, in reverse order.
+     *
+     * @return {@code true} to enable cross-agent compensation
+     */
+    boolean compensateOnError() default false;
+
+    /**
      * CDI bean name of the chat model used by the supervisor. Use {@code "#default"} for the default bean.
      *
      * @return the chat model bean name

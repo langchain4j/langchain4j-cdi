@@ -119,6 +119,14 @@ public @interface RegisterParallelMapperAgent {
     String[] subAgentNames() default {};
 
     /**
+     * Whether a failure of any agent in the hierarchy compensates the previous successful tool invocations that declare
+     * a {@code @CompensateFor} action, in reverse order.
+     *
+     * @return {@code true} to enable cross-agent compensation
+     */
+    boolean compensateOnError() default false;
+
+    /**
      * Key in {@link dev.langchain4j.agentic.scope.AgenticScope} that holds the list of items to map over. Required.
      *
      * @return the items key

@@ -23,11 +23,16 @@ final class TestLookup {
                         : RETURNS_DEFAULTS.answer(invocation));
     }
 
-    @SuppressWarnings("unchecked")
     static void bind(Instance<Object> lookup, String name, Object bean) {
-        Instance<Object> instance = mock(Instance.class);
+        bind(lookup, name, Object.class, bean);
+    }
+
+    /** Binds a bean that the code under test looks up by the given type and name. */
+    @SuppressWarnings("unchecked")
+    static <T> void bind(Instance<Object> lookup, String name, Class<T> type, T bean) {
+        Instance<T> instance = mock(Instance.class);
         when(instance.isResolvable()).thenReturn(true);
         when(instance.get()).thenReturn(bean);
-        doReturn(instance).when(lookup).select(Object.class, NamedLiteral.of(name));
+        doReturn(instance).when(lookup).select(type, NamedLiteral.of(name));
     }
 }
