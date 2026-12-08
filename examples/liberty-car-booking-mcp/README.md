@@ -17,6 +17,18 @@ This example additionally demonstrates MCP (Model Context Protocol) integration.
 - Maven 3.9+
 - Ollama running locally (or Docker/Podman)
 
+## MCP Server
+
+The booking tools are not part of this application: the AI services get them from an MCP server, through an `McpToolProvider` referenced by `toolProviderName = "mcp"`. The server is the `examples/car-booking-mcp` application (WildFly), which this example expects at `http://localhost:8090/stream` (Streamable HTTP). Start it first:
+
+```bash
+cd ../car-booking-mcp
+mvn package
+target/server/bin/standalone.sh -Djboss.socket.binding.port-offset=10
+```
+
+The transport, client and tool provider are declared in `microprofile-config.properties` (`dev.langchain4j.cdi.plugin.mcptransport`, `mcpclient` and `mcp`); change `mcptransport.config.url` to use another MCP server.
+
 ## Running the Demo
 
 ### Option 1: Dev Mode

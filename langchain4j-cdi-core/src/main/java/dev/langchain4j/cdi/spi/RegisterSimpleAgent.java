@@ -131,6 +131,25 @@ public @interface RegisterSimpleAgent {
     String toolProviderName() default "";
 
     /**
+     * Name of a CDI {@link dev.langchain4j.service.tool.ToolArgumentsErrorHandler} bean, called when the LLM generates
+     * invalid arguments for a tool. Blank installs the handler LangChain4j recommends, which sends the error to the LLM
+     * so that it can retry. Only applies when the agent has tools.
+     *
+     * @return the tool arguments error handler bean name
+     */
+    String toolArgumentsErrorHandlerName() default "";
+
+    /**
+     * Name of a CDI {@link dev.langchain4j.service.tool.ToolExecutionErrorHandler} bean, called when a tool throws.
+     * Blank installs the handler LangChain4j recommends, which fails the invocation unless the exception implements
+     * {@code dev.langchain4j.exception.ToolErrorVisibleToLlm}, in which case its message is sent to the LLM. Only
+     * applies when the agent has tools.
+     *
+     * @return the tool execution error handler bean name
+     */
+    String toolExecutionErrorHandlerName() default "";
+
+    /**
      * CDI bean name of the chat memory. Blank means no chat memory is wired.
      *
      * @return the chat memory bean name

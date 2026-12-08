@@ -30,6 +30,7 @@ import dev.langchain4j.agentic.workflow.HumanInTheLoop;
 import dev.langchain4j.agentic.workflow.LoopAgentService;
 import dev.langchain4j.agentic.workflow.ParallelMapperService;
 import dev.langchain4j.cdi.aiservice.CdiLookupHelper;
+import dev.langchain4j.cdi.aiservice.ToolErrorHandlers;
 import dev.langchain4j.cdi.spi.RegisterA2AAgent;
 import dev.langchain4j.cdi.spi.RegisterConditionalAgent;
 import dev.langchain4j.cdi.spi.RegisterDecisionAgent;
@@ -476,8 +477,8 @@ public class CommonAgentCreator {
             throw new IllegalStateException("@RegisterMcpClientAgent on " + interfaceClass.getSimpleName()
                     + ": MCP client bean '" + clientName + "' is not resolvable.");
         }
-        Object mcpClient = clientInstance.get();
-        var builder = McpService.get().mcpBuilder(mcpClient, interfaceClass);
+        // The bean is looked up as Object, so the framework checks the actual instance when the client is first used
+        var builder = McpService.get().mcpBuilder(clientInstance::get, Object.class, interfaceClass);
         builder.toolName(toolName);
         if (ann.mcpInputKeys().length > 0) {
             builder.inputKeys(ann.mcpInputKeys());
@@ -878,6 +879,7 @@ public class CommonAgentCreator {
     private record AgentComponents(
             ToolProvider toolProvider,
             List<Object> tools,
+            ToolErrorHandlers toolErrorHandlers,
             ChatMemory chatMemory,
             ChatMemoryProvider chatMemoryProvider,
             RetrievalAugmentor retrievalAugmentor,
@@ -900,6 +902,13 @@ public class CommonAgentCreator {
                         + interfaceName
                         + "; overlapping tool names will cause IllegalConfigurationException at runtime.");
             }
+            ToolErrorHandlers toolErrorHandlers = toolProvider != null || !tools.isEmpty()
+                    ? ToolErrorHandlers.resolve(
+                            lookup,
+                            ann.toolArgumentsErrorHandlerName(),
+                            ann.toolExecutionErrorHandlerName(),
+                            interfaceName)
+                    : null;
             ChatMemory chatMemory = CdiLookupHelper.resolveSingle(lookup, ChatMemory.class, ann.chatMemoryName());
             ChatMemoryProvider chatMemoryProvider =
                     CdiLookupHelper.resolveSingle(lookup, ChatMemoryProvider.class, ann.chatMemoryProviderName());
@@ -915,6 +924,7 @@ public class CommonAgentCreator {
             return new AgentComponents(
                     toolProvider,
                     tools,
+                    toolErrorHandlers,
                     chatMemory,
                     chatMemoryProvider,
                     retrievalAugmentor,
@@ -929,6 +939,10 @@ public class CommonAgentCreator {
             }
             if (!tools.isEmpty()) {
                 builder.tools(tools);
+            }
+            if (toolErrorHandlers != null) {
+                builder.toolArgumentsErrorHandler(toolErrorHandlers.argumentsErrorHandler());
+                builder.toolExecutionErrorHandler(toolErrorHandlers.executionErrorHandler());
             }
             if (chatMemory != null) {
                 builder.chatMemory(chatMemory);
@@ -956,6 +970,10 @@ public class CommonAgentCreator {
             }
             if (!tools.isEmpty()) {
                 builder.tools(tools.toArray(new Object[0]));
+            }
+            if (toolErrorHandlers != null) {
+                builder.toolArgumentsErrorHandler(toolErrorHandlers.argumentsErrorHandler());
+                builder.toolExecutionErrorHandler(toolErrorHandlers.executionErrorHandler());
             }
             if (chatMemory != null) {
                 builder.chatMemory(chatMemory);
