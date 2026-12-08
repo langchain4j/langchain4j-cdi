@@ -107,4 +107,19 @@ public @interface RegisterMcpClientAgent {
      * @return the input argument keys
      */
     String[] mcpInputKeys() default {};
+
+    /**
+     * CDI bean name of a {@code Predicate<AgenticScope>} that controls whether this agent runs when it is invoked as a
+     * sub-agent of an agentic system. Blank means no activation condition. Supports expressions.
+     *
+     * @return the activation condition bean name
+     */
+    String activationConditionName() default "";
+
+    /**
+     * Human-readable description of the activation condition, used in logs, listeners and reports.
+     *
+     * @return the activation condition description
+     */
+    String activationConditionDescription() default "";
 }

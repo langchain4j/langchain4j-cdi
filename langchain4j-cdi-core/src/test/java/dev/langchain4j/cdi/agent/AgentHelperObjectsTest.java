@@ -1,10 +1,11 @@
 package dev.langchain4j.cdi.agent;
 
+import static dev.langchain4j.cdi.agent.TestLookup.bind;
+import static dev.langchain4j.cdi.agent.TestLookup.lookup;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.RETURNS_DEFAULTS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -33,7 +34,6 @@ import dev.langchain4j.service.UserMessage;
 import dev.langchain4j.service.V;
 import dev.langchain4j.service.decision.Decide;
 import jakarta.enterprise.inject.Instance;
-import jakarta.enterprise.inject.literal.NamedLiteral;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Handler;
@@ -264,25 +264,6 @@ class AgentHelperObjectsTest {
 
         assertTrue(records.stream()
                 .anyMatch(r -> r.getLevel() == Level.WARNING && r.getMessage().startsWith("helperNames is ignored")));
-    }
-
-    /** A lookup where every bean is unresolvable until bound with {@link #bind}. */
-    @SuppressWarnings("unchecked")
-    private static Instance<Object> lookup() {
-        Instance<Object> unresolvable = mock(Instance.class);
-        return mock(
-                Instance.class,
-                invocation -> invocation.getMethod().getName().equals("select")
-                        ? unresolvable
-                        : RETURNS_DEFAULTS.answer(invocation));
-    }
-
-    @SuppressWarnings("unchecked")
-    private static void bind(Instance<Object> lookup, String name, Object bean) {
-        Instance<Object> instance = mock(Instance.class);
-        when(instance.isResolvable()).thenReturn(true);
-        when(instance.get()).thenReturn(bean);
-        doReturn(instance).when(lookup).select(Object.class, NamedLiteral.of(name));
     }
 
     private static List<LogRecord> captureLogs(Runnable action) {

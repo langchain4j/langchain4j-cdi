@@ -90,6 +90,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.ServiceLoader;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -423,18 +424,77 @@ public class CommonAgentCreator {
                 ? AgenticServices.conditionalBuilder(interfaceClass)
                 : new ConditionalAgentServiceImpl<>(
                         interfaceClass, agenticMethod(interfaceClass, ConditionalAgent.class), helpers);
+        boolean conditionalSubAgents = ann.conditionNames().length > 0;
+        if (!conditionalSubAgents && hasText(ann.otherwiseSubAgentName())) {
+            throw new IllegalArgumentException("@RegisterConditionalAgent on " + interfaceClass.getSimpleName()
+                    + ": 'otherwiseSubAgentName' requires 'conditionNames'.");
+        }
+        if (conditionalSubAgents) {
+            applyConditionalSubAgents(conditionalBuilder, ann, interfaceClass, lookup);
+        }
         return buildComposed(
                 conditionalBuilder,
                 ann.name(),
                 ann.description(),
                 ann.outputKey(),
                 ann.typedOutputKey(),
-                ann.subAgentNames(),
+                conditionalSubAgents ? new String[0] : ann.subAgentNames(),
                 ann.agentListenerName(),
                 ann.errorHandlerName(),
                 ann.outputProviderName(),
                 ann.beforeCallName(),
                 lookup);
+    }
+
+    /** Adds each sub-agent of a conditional agent with the condition bean named at the same index. */
+    @SuppressWarnings("unchecked")
+    private static <X> void applyConditionalSubAgents(
+            ConditionalAgentService<X> builder,
+            RegisterConditionalAgent ann,
+            Class<?> interfaceClass,
+            Instance<Object> lookup) {
+        String owner = "@RegisterConditionalAgent on " + interfaceClass.getSimpleName();
+        String[] subAgentNames = ann.subAgentNames();
+        String[] conditionNames = ann.conditionNames();
+        String[] descriptions = ann.conditionDescriptions();
+        if (conditionNames.length != subAgentNames.length) {
+            throw new IllegalArgumentException(owner + ": 'conditionNames' must have one entry per sub-agent ("
+                    + subAgentNames.length + "), but has " + conditionNames.length + ".");
+        }
+        if (descriptions.length > 0 && descriptions.length != conditionNames.length) {
+            throw new IllegalArgumentException(owner + ": 'conditionDescriptions' must have one entry per condition ("
+                    + conditionNames.length + "), but has " + descriptions.length + ".");
+        }
+        List<Predicate<AgenticScope>> conditions = new ArrayList<>();
+        for (int i = 0; i < subAgentNames.length; i++) {
+            Predicate<AgenticScope> condition = scope -> true;
+            String conditionName = CdiLookupHelper.resolveExpression(conditionNames[i]);
+            if (hasText(conditionName)) {
+                condition = (Predicate<AgenticScope>) resolveParameterizedBean(lookup, conditionName, Predicate.class);
+                if (condition == null) {
+                    throw new IllegalArgumentException(
+                            owner + ": condition '" + conditionName + "' is not resolvable as a Predicate.");
+                }
+            }
+            List<Object> subAgent = resolveSubAgents(lookup, new String[] {subAgentNames[i]});
+            if (subAgent.isEmpty()) {
+                continue;
+            }
+            conditions.add(condition);
+            String description = descriptions.length > 0 ? CdiLookupHelper.resolveExpression(descriptions[i]) : null;
+            if (hasText(description)) {
+                builder.subAgents(description, condition, subAgent.get(0));
+            } else {
+                builder.subAgents(condition, subAgent.get(0));
+            }
+        }
+        List<Object> otherwise = resolveSubAgents(lookup, new String[] {ann.otherwiseSubAgentName()});
+        if (!otherwise.isEmpty()) {
+            builder.subAgents(
+                    "none of the other conditions is true",
+                    scope -> conditions.stream().noneMatch(condition -> condition.test(scope)),
+                    otherwise.get(0));
+        }
     }
 
     private static <X> X createForSupervisor(
@@ -510,8 +570,7 @@ public class CommonAgentCreator {
                     "@RegisterA2AAgent on " + interfaceClass.getSimpleName() + ": 'a2aServerUrl' is required.");
         }
         String outputKey = resolveOutputKey(ann.typedOutputKey(), ann.outputKey());
-        X a2aAgent = loadA2ABuilder()
-                .build(interfaceClass, url, outputKey, ann.async(), ann.optional(), ann.agentListenerName(), lookup);
+        X a2aAgent = loadA2ABuilder().build(interfaceClass, ann, url, outputKey, lookup);
         return wrapWithAgenticScope(interfaceClass, a2aAgent);
     }
 
@@ -547,6 +606,11 @@ public class CommonAgentCreator {
         if (listener != null) {
             builder.listener(listener);
         }
+        applyActivationCondition(
+                builder::activationCondition,
+                ann.activationConditionName(),
+                ann.activationConditionDescription(),
+                lookup);
         return wrapWithAgenticScope(interfaceClass, builder.build());
     }
 
@@ -580,6 +644,11 @@ public class CommonAgentCreator {
         if (listener != null) {
             builder.listener(listener);
         }
+        applyActivationCondition(
+                builder::activationCondition,
+                ann.activationConditionName(),
+                ann.activationConditionDescription(),
+                lookup);
         HumanInTheLoop spec = builder.build();
         Method entryMethod = findEntryMethod(interfaceClass);
         NonAiAgentInstance agentInstance = buildNonAiAgentInstance(
@@ -653,8 +722,11 @@ public class CommonAgentCreator {
         }
         if (ann.typedOutputKey() != NoTypedKey.class) builder.outputKey(ann.typedOutputKey());
         applyListener(builder::listener, ann.agentListenerName(), lookup);
-        applyDecisionActivationCondition(
-                builder, ann.activationConditionName(), ann.activationConditionDescription(), lookup);
+        applyActivationCondition(
+                builder::activationCondition,
+                ann.activationConditionName(),
+                ann.activationConditionDescription(),
+                lookup);
         return builder.build();
     }
 
@@ -1124,9 +1196,19 @@ public class CommonAgentCreator {
         }
     }
 
+    /**
+     * Applies the activation condition named by an agent annotation: a {@code Predicate<AgenticScope>} bean deciding
+     * whether the agent runs when it is invoked as a sub-agent. Does nothing when the name is blank, and logs a warning
+     * when the bean cannot be resolved.
+     *
+     * @param setter the {@code activationCondition(description, predicate)} method of the agent builder
+     * @param rawActivationConditionName the bean name, possibly an expression
+     * @param rawActivationConditionDescription the description, possibly an expression or blank
+     * @param lookup CDI lookup instance for resolving the bean
+     */
     @SuppressWarnings("unchecked")
-    private static <X> void applyDecisionActivationCondition(
-            DecisionAgentBuilder<X> decisionBuilder,
+    public static void applyActivationCondition(
+            BiConsumer<String, Predicate<AgenticScope>> setter,
             String rawActivationConditionName,
             String rawActivationConditionDescription,
             Instance<Object> lookup) {
@@ -1134,18 +1216,13 @@ public class CommonAgentCreator {
         if (!hasText(name)) {
             return;
         }
-        Object bean = resolveParameterizedBean(lookup, name, Predicate.class);
-        if (bean == null) {
+        Predicate<AgenticScope> condition = CdiLookupHelper.resolveByRawType(lookup, name, Predicate.class);
+        if (condition == null) {
             LOGGER.log(Level.WARNING, "Activation condition ''{0}'' is not resolvable as Predicate, skipping", name);
             return;
         }
         String description = CdiLookupHelper.resolveExpression(rawActivationConditionDescription);
-        Predicate<AgenticScope> typed = (Predicate<AgenticScope>) bean;
-        if (hasText(description)) {
-            decisionBuilder.activationCondition(description, typed);
-        } else {
-            decisionBuilder.activationCondition(typed);
-        }
+        setter.accept(hasText(description) ? description : "<unknown>", condition);
     }
 
     /**
@@ -1337,15 +1414,10 @@ public class CommonAgentCreator {
         String outputKey = resolveOutputKey(meta.rawTypedOutputKey(), meta.rawOutputKey());
         boolean async = meta.async();
         boolean optional = meta.optional();
-        AgentInvoker invoker;
-        if (optional) {
-            List<AgentArgument> arguments = AgentUtil.argumentsFromMethod(entryMethod);
-            NonAiAgentInstance agent = new OptionalNonAiAgentInstance(
-                    iface, name, desc, entryMethod.getGenericReturnType(), outputKey, async, arguments, null);
-            invoker = AgentInvoker.fromMethod(agent, entryMethod);
-        } else {
-            invoker = AgentUtil.nonAiAgentInvoker(entryMethod, name, desc, outputKey, async);
-        }
+        // The executor decides from the invoker whether the agent runs, so the activation condition of the agent
+        // must be carried over to it
+        AgentInvoker invoker = AgentUtil.nonAiAgentInvoker(
+                entryMethod, name, desc, outputKey, async, optional, ia.activationCondition());
         return new AgentExecutor(invoker, ia);
     }
 
