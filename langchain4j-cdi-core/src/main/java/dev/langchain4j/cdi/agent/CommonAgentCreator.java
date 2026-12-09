@@ -1496,17 +1496,25 @@ public class CommonAgentCreator {
                     iface.getName());
             return null;
         }
-        String resolvedName = meta.name();
-        String name = hasText(resolvedName) ? resolvedName : entryMethod.getName();
-        String desc = meta.description();
-        String outputKey = resolveOutputKey(meta.rawTypedOutputKey(), meta.rawOutputKey());
-        boolean async = meta.async();
-        boolean optional = meta.optional();
+        // The stereotype only holds what it sets: the built agent also knows what @Agent on its method declares
+        String name = firstText(meta.name(), ia.name(), entryMethod.getName());
+        String desc = firstText(meta.description(), ia.description(), "");
+        String outputKey =
+                firstText(resolveOutputKey(meta.rawTypedOutputKey(), meta.rawOutputKey()), ia.outputKey(), "");
+        boolean async = meta.async() || ia.async();
+        boolean optional = meta.optional() || ia.optional();
         // The executor decides from the invoker whether the agent runs, so the activation condition of the agent
         // must be carried over to it
         AgentInvoker invoker = AgentUtil.nonAiAgentInvoker(
                 entryMethod, name, desc, outputKey, async, optional, ia.activationCondition());
         return new AgentExecutor(invoker, ia);
+    }
+
+    private static String firstText(String first, String second, String fallback) {
+        if (hasText(first)) {
+            return first;
+        }
+        return hasText(second) ? second : fallback;
     }
 
     private static Class<?> findAgentInterfaceViaBeanManager(String beanName) {
