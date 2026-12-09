@@ -117,10 +117,10 @@ class AiServiceToolSettingsTest {
     }
 
     @Test
-    void runsTheToolsConcurrentlyOnTheDefaultExecutorWhenTheNamedOneIsMissing() {
+    void runsTheToolsAsDeclaredWhenTheNamedExecutorIsMissing() {
         Ping ping = new Ping();
         Instance<Object> lookup = lookup(ping, AiServiceToolSettingsTest::twoPingsThenDone);
-        Logger logger = Logger.getLogger(ToolLoopSettings.class.getName());
+        Logger logger = Logger.getLogger(CdiLookupHelper.class.getName());
         List<LogRecord> records = new CopyOnWriteArrayList<>();
         Handler handler = new Handler() {
             @Override
@@ -144,11 +144,25 @@ class AiServiceToolSettingsTest {
             logger.removeHandler(handler);
         }
 
-        assertEquals(2, ping.threads.size());
-        assertTrue(ping.threads.stream().noneMatch(thread -> thread == Thread.currentThread()));
+        // executeToolsConcurrently is false: the tools run sequentially, on the calling thread
+        assertEquals(List.of(Thread.currentThread(), Thread.currentThread()), ping.threads);
         assertTrue(records.stream()
                 .anyMatch(r -> r.getLevel() == Level.WARNING
                         && List.of(r.getParameters()).contains("missingExecutor")));
+    }
+
+    @Test
+    void rejectsAMaxToolCallingRoundTripsThatIsNeitherTheDefaultNorPositive() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> ToolLoopSettings.resolve(
+                        lookup(new Ping(), call -> AiMessage.from("done")), 0, false, "", "Owner"));
+
+        assertTrue(exception.getMessage().contains("Owner"), exception.getMessage());
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> ToolLoopSettings.resolve(
+                        lookup(new Ping(), call -> AiMessage.from("done")), -2, false, "", "Owner"));
     }
 
     /** The first answer of the model asks for two tool calls, the next one ends the conversation. */

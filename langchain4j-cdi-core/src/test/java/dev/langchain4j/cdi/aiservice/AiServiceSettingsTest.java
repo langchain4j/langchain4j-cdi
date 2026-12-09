@@ -3,6 +3,7 @@ package dev.langchain4j.cdi.aiservice;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.RETURNS_DEFAULTS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -25,6 +26,7 @@ import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.service.tool.ToolExecutor;
 import dev.langchain4j.service.tool.ToolProvider;
 import dev.langchain4j.service.tool.ToolProviderResult;
+import dev.langchain4j.service.tool.search.ToolSearchStrategy;
 import dev.langchain4j.service.tool.search.simple.SimpleToolSearchStrategy;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.literal.NamedLiteral;
@@ -35,6 +37,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.Test;
 
 /** Tests the builder settings that {@code @RegisterAIService} names as CDI beans. */
@@ -83,6 +88,30 @@ class AiServiceSettingsTest {
     @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
     @RegisterAIService(tools = Ping.class, toolSearchStrategyName = "toolSearch")
     interface SearchingService {
+
+        String chat(String message);
+    }
+
+    @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
+    @RegisterAIService(tools = Ping.class, toolSearchStrategyName = "#default")
+    interface DefaultSearchingService {
+
+        String chat(String message);
+    }
+
+    @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
+    @RegisterAIService(
+            hallucinatedToolNameStrategyName = "#default",
+            toolProviderName = "missingTools",
+            systemMessageTransformerName = "#default")
+    interface UnresolvableService {
+
+        String chat(String message);
+    }
+
+    @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
+    @RegisterAIService(tools = Ping.class, toolProviderName = "moreTools")
+    interface OverlappingService {
 
         String chat(String message);
     }
@@ -170,6 +199,100 @@ class AiServiceSettingsTest {
                 CommonAIServiceCreator.create(lookup, SearchingService.class).chat("hi"));
         assertFalse(offeredTools.get(0).isEmpty());
         assertFalse(offeredTools.get(0).contains("ping"), offeredTools.toString());
+    }
+
+    @Test
+    void defaultSelectsTheDefaultBeanOfTheType() {
+        List<List<String>> offeredTools = new CopyOnWriteArrayList<>();
+        Instance<Object> lookup = lookup(request -> {
+            offeredTools.add(request.toolSpecifications().stream()
+                    .map(ToolSpecification::name)
+                    .toList());
+            return AiMessage.from("done");
+        });
+        Instance<ToolSearchStrategy> toolSearch = resolvable(new SimpleToolSearchStrategy());
+        doReturn(toolSearch).when(lookup).select(ToolSearchStrategy.class);
+
+        assertEquals(
+                "done",
+                CommonAIServiceCreator.create(lookup, DefaultSearchingService.class)
+                        .chat("hi"));
+        assertFalse(offeredTools.get(0).contains("ping"), offeredTools.toString());
+    }
+
+    @Test
+    void logsTheBeansThatCannotBeResolved() {
+        Instance<Object> lookup = lookup(AiServiceSettingsTest::systemMessageOf);
+        List<LogRecord> records = new CopyOnWriteArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                records.add(record);
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        List<Logger> loggers = List.of(
+                Logger.getLogger(CdiLookupHelper.class.getName()), Logger.getLogger(AiServiceSettings.class.getName()));
+        loggers.forEach(logger -> logger.addHandler(handler));
+        try {
+            CommonAIServiceCreator.create(lookup, UnresolvableService.class);
+        } finally {
+            loggers.forEach(logger -> logger.removeHandler(handler));
+        }
+
+        assertTrue(
+                records.stream()
+                        .anyMatch(r -> r.getMessage().startsWith("toolProviderName")
+                                && List.of(r.getParameters()).contains("missingTools")),
+                records.toString());
+        assertTrue(
+                records.stream()
+                        .anyMatch(r -> r.getMessage().contains("#default")
+                                && List.of(r.getParameters()).contains("hallucinatedToolNameStrategyName")),
+                records.toString());
+        assertTrue(
+                records.stream()
+                        .anyMatch(r -> r.getMessage().contains("does not support ''#default''")
+                                && List.of(r.getParameters()).contains("systemMessageTransformerName")),
+                records.toString());
+    }
+
+    @Test
+    void warnsWhenBothToolProvidersAndToolsAreConfigured() {
+        Instance<Object> lookup = lookup(AiServiceSettingsTest::systemMessageOf);
+        Instance<ToolProvider> moreTools = resolvable(toolProvider("other", new CopyOnWriteArrayList<>()));
+        doReturn(moreTools).when(lookup).select(ToolProvider.class, NamedLiteral.of("moreTools"));
+        List<LogRecord> records = new CopyOnWriteArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                records.add(record);
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        Logger logger = Logger.getLogger(AiServiceSettings.class.getName());
+        logger.addHandler(handler);
+        try {
+            CommonAIServiceCreator.create(lookup, OverlappingService.class);
+        } finally {
+            logger.removeHandler(handler);
+        }
+
+        assertTrue(
+                records.stream()
+                        .anyMatch(r -> r.getMessage().startsWith("Both tool providers and tools")
+                                && List.of(r.getParameters()).contains("OverlappingService")),
+                records.toString());
     }
 
     @Test

@@ -1,15 +1,15 @@
 package dev.langchain4j.cdi.aiservice;
 
-import dev.langchain4j.service.AiServices;
 import jakarta.enterprise.inject.Instance;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * The settings of the tool-calling loop of an AI service or agent, as named on its annotation.
+ *
+ * <p><b>Internal:</b> this record is public only because it is a component of {@link AiServiceSettings}, which the
+ * agents share with the AI services. Applications should not use it.
  *
  * @param maxToolCallingRoundTrips maximum number of LLM responses with tool calls in one invocation, {@code -1} for the
  *     LangChain4j default
@@ -18,11 +18,9 @@ import java.util.logging.Logger;
  */
 public record ToolLoopSettings(int maxToolCallingRoundTrips, boolean executeToolsConcurrently, Executor toolExecutor) {
 
-    private static final Logger LOGGER = Logger.getLogger(ToolLoopSettings.class.getName());
-
     /**
      * Resolves the tool-loop settings of an annotation. Naming an executor enables concurrent execution; when the
-     * executor cannot be resolved, a warning is logged and the tools run concurrently on the default executor.
+     * executor cannot be resolved, a warning is logged and {@code executeToolsConcurrently} applies as declared.
      *
      * @param lookup the CDI {@link Instance} used for bean resolution
      * @param maxToolCallingRoundTrips the maximum number of tool-calling round trips, {@code -1} for the default
@@ -31,6 +29,8 @@ public record ToolLoopSettings(int maxToolCallingRoundTrips, boolean executeTool
      *     the default executor
      * @param ownerName name of the AI service or agent interface, for the log messages
      * @return the settings to apply to the builder, never {@code null}
+     * @throws IllegalArgumentException when {@code maxToolCallingRoundTrips} is neither {@code -1} nor positive: with
+     *     {@code 0} the first tool call fails, and LangChain4j never stops a loop with a lower value
      */
     public static ToolLoopSettings resolve(
             Instance<Object> lookup,
@@ -38,27 +38,16 @@ public record ToolLoopSettings(int maxToolCallingRoundTrips, boolean executeTool
             boolean executeToolsConcurrently,
             String toolExecutorName,
             String ownerName) {
-        String executorName = CdiLookupHelper.resolveExpression(toolExecutorName);
-        if (!CdiLookupHelper.hasText(executorName)) {
-            return new ToolLoopSettings(maxToolCallingRoundTrips, executeToolsConcurrently, null);
+        if (maxToolCallingRoundTrips != -1 && maxToolCallingRoundTrips < 1) {
+            throw new IllegalArgumentException(ownerName
+                    + ": maxToolCallingRoundTrips must be -1, for the LangChain4j default, or positive, but is "
+                    + maxToolCallingRoundTrips);
         }
-        Executor executor = CdiLookupHelper.resolveSingle(lookup, Executor.class, executorName);
-        if (executor == null) {
-            LOGGER.log(
-                    Level.WARNING,
-                    "Tool executor ''{0}'' of {1} is not resolvable, the tools run on the default executor",
-                    new Object[] {executorName, ownerName});
-        }
-        return new ToolLoopSettings(maxToolCallingRoundTrips, true, executor);
-    }
-
-    /**
-     * Applies the settings to an AI service builder, leaving the LangChain4j defaults for those that are not set.
-     *
-     * @param builder the AI service builder
-     */
-    public void applyTo(AiServices<?> builder) {
-        apply(builder::maxToolCallingRoundTrips, builder::executeToolsConcurrently, builder::executeToolsConcurrently);
+        Executor executor =
+                CdiLookupHelper.resolveNamed(lookup, toolExecutorName, Executor.class, "toolExecutorName", "Executor");
+        return executor == null
+                ? new ToolLoopSettings(maxToolCallingRoundTrips, executeToolsConcurrently, null)
+                : new ToolLoopSettings(maxToolCallingRoundTrips, true, executor);
     }
 
     /**

@@ -35,9 +35,9 @@ The proxy is registered as a CDI bean and can be injected into any CDI-managed b
 | `tools` | Array of tool classes (alternative to `toolProviderName`) |
 | `toolArgumentsErrorHandlerName` | Name of the `ToolArgumentsErrorHandler` CDI bean, called when the LLM generates invalid tool arguments |
 | `toolExecutionErrorHandlerName` | Name of the `ToolExecutionErrorHandler` CDI bean, called when a tool throws |
-| `maxToolCallingRoundTrips` | Maximum number of LLM responses with tool calls in one invocation; `-1` keeps the LangChain4j default (100) |
+| `maxToolCallingRoundTrips` | Maximum number of LLM responses with tool calls in one invocation; `-1` keeps the LangChain4j default (100), any other value must be positive |
 | `executeToolsConcurrently` | Executes the tool calls of one LLM response concurrently, on the default executor of LangChain4j |
-| `toolExecutorName` | Name of the `Executor` CDI bean that runs the tool calls; setting it also enables concurrent execution |
+| `toolExecutorName` | Name of the `Executor` CDI bean that runs the tool calls; setting it also enables concurrent execution. When it cannot be resolved, a warning is logged and `executeToolsConcurrently` applies |
 | `toolSearchStrategyName` | Name of the `ToolSearchStrategy` CDI bean with which the LLM discovers the tools it needs instead of receiving them all upfront |
 | `hallucinatedToolNameStrategyName` | Name of a `Function<ToolExecutionRequest, ToolExecutionResultMessage>` CDI bean that answers the LLM when it asks for a tool that does not exist |
 | `chatMemoryName` | Name of the `ChatMemory` CDI bean |
@@ -54,7 +54,7 @@ The proxy is registered as a CDI bean and can be injected into any CDI-managed b
 | `systemMessageTransformerName` | Name of a `UnaryOperator<String>` or `BiFunction<String, InvocationContext, String>` CDI bean that transforms the system message before each call to the LLM |
 | `listenerNames` | Names of `AiServiceListener` CDI beans |
 
-A bean named by `toolProviderNames`, `toolSearchStrategyName`, `hallucinatedToolNameStrategyName`,
+A bean named by `toolProviderName`, `toolProviderNames`, `toolSearchStrategyName`, `hallucinatedToolNameStrategyName`,
 `inputGuardrailsConfigName`, `outputGuardrailsConfigName` or `systemMessageTransformerName` that cannot be resolved,
 or that has the wrong type, is logged as a warning and ignored.
 
@@ -84,7 +84,9 @@ public interface ChatAiService { ... }
 
 Attribute values are resolved using these patterns:
 
-- `"#default"` -- Use the default CDI bean of that type
+- `"#default"` -- Use the default CDI bean of that type. A bean of a parameterized type, such as the
+  `Function<ToolExecutionRequest, ToolExecutionResultMessage>` of `hallucinatedToolNameStrategyName`, cannot be found
+  that way and must be named
 - `""` (empty) -- Ignore this dependency
 - `"myBean"` -- Use the CDI bean named `myBean`
 - `"$\{property.key}"` -- Resolved via MicroProfile Config (requires `langchain4j-cdi-config`)
