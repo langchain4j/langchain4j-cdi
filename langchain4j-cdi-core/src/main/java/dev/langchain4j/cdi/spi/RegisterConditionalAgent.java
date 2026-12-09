@@ -127,6 +127,14 @@ public @interface RegisterConditionalAgent {
     boolean compensateOnError() default false;
 
     /**
+     * CDI bean name of a {@code Supplier<Object>} giving the memory id of an invocation whose method has no
+     * {@code @MemoryId} parameter. Supports expressions.
+     *
+     * @return the default memory id supplier bean name
+     */
+    String defaultMemoryIdSupplierName() default "";
+
+    /**
      * CDI bean names of the conditions of the sub-agents: {@code Predicate<AgenticScope>} beans, one per entry of
      * {@link #subAgentNames()}, in the same order. A sub-agent runs only when its condition is true; a blank entry
      * makes it run always. When empty, every sub-agent runs. Supports expressions.

@@ -140,6 +140,18 @@ attributes as `@RegisterAIService`:
 When `toolExecutorName` names a bean that cannot be resolved, a warning is logged and the tools run concurrently on
 the default executor.
 
+It also takes these CDI bean names, which `@RegisterAIService` takes too, except `contextName`:
+
+| Attribute | Bean Type | Description |
+|-----------|-----------|-------------|
+| `toolProviderNames` | `ToolProvider` | More tool providers, added to the one named by `toolProviderName` |
+| `toolSearchStrategyName` | `ToolSearchStrategy` | Lets the LLM discover the tools it needs instead of receiving them all upfront |
+| `hallucinatedToolNameStrategyName` | `Function<ToolExecutionRequest, ToolExecutionResultMessage>` | Answers the LLM when it asks for a tool that does not exist |
+| `inputGuardrailsConfigName` | `InputGuardrailsConfig` | Configuration of the input guardrails |
+| `outputGuardrailsConfigName` | `OutputGuardrailsConfig` | Configuration of the output guardrails, such as the maximum number of retries |
+| `systemMessageTransformerName` | `UnaryOperator<String>` or `BiFunction<String, InvocationContext, String>` | Transforms the system message before each call to the LLM |
+| `contextName` | `Function<AgenticScope, String>` | Adds context from the agentic scope to the prompt when the agent runs in an agentic system. Needs an `@Agent` method |
+
 ## A2A Agent Options
 
 `@RegisterA2AAgent` (module `langchain4j-cdi-a2a`) also takes:
@@ -150,8 +162,10 @@ the default executor.
 | `resolutionTimeoutSeconds` | Timeout to resolve the agent card; `-1` keeps the framework default |
 | `clientCustomizerName` | CDI bean name of a `Consumer` of the A2A client builder |
 | `agentCardHeadersName` | CDI bean name of a `Supplier<Map<String, String>>` with the headers sent when fetching the agent card |
+| `streamingClientListenerName` | CDI bean name of an `A2AStreamingClientListener` called on each update event of a streaming response; it can stop consuming the stream early |
 
-Creation fails when `clientCustomizerName` or `agentCardHeadersName` names a bean that cannot be resolved.
+Creation fails when `clientCustomizerName`, `agentCardHeadersName` or `streamingClientListenerName` names a bean that
+cannot be resolved.
 
 ## Other Options
 
@@ -159,6 +173,12 @@ Creation fails when `clientCustomizerName` or `agentCardHeadersName` names a bea
 |-----------|--------------|-------------|
 | `compensateOnError` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor | When an agent of the hierarchy fails, compensates the previous successful tool invocations that declare a `@CompensateFor` action, in reverse order. Defaults to `false` |
 | `resolutionTimeoutSeconds` | MCP client, A2A | Timeout to resolve the remote tool or agent card; `-1` keeps the framework default |
+| `defaultMemoryIdSupplierName` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor | CDI bean name of a `Supplier<Object>` giving the memory id of an invocation whose method has no `@MemoryId` parameter, so that its agentic scope is kept under that id |
+| `executorName` | Parallel, ParallelMapper | CDI bean name of the `Executor` that runs the sub-agents in parallel |
+| `requestGeneratorName` | Supervisor | CDI bean name of a `Function<AgenticScope, String>` generating the request sent to the supervisor |
+| `requestParametersName` | Decision | CDI bean name of the `DecisionRequestParameters` sent to the decision model |
+
+Except on A2A agents, a bean name that cannot be resolved is logged as a warning and ignored.
 
 ## Helper Beans
 

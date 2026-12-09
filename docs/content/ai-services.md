@@ -31,12 +31,15 @@ The proxy is registered as a CDI bean and can be injected into any CDI-managed b
 | `chatModelName` | Name of the `ChatModel` CDI bean |
 | `streamingChatModelName` | Name of the `StreamingChatModel` CDI bean |
 | `toolProviderName` | Name of the `ToolProvider` CDI bean |
+| `toolProviderNames` | Names of more `ToolProvider` CDI beans, added to the one named by `toolProviderName` |
 | `tools` | Array of tool classes (alternative to `toolProviderName`) |
 | `toolArgumentsErrorHandlerName` | Name of the `ToolArgumentsErrorHandler` CDI bean, called when the LLM generates invalid tool arguments |
 | `toolExecutionErrorHandlerName` | Name of the `ToolExecutionErrorHandler` CDI bean, called when a tool throws |
 | `maxToolCallingRoundTrips` | Maximum number of LLM responses with tool calls in one invocation; `-1` keeps the LangChain4j default (100) |
 | `executeToolsConcurrently` | Executes the tool calls of one LLM response concurrently, on the default executor of LangChain4j |
 | `toolExecutorName` | Name of the `Executor` CDI bean that runs the tool calls; setting it also enables concurrent execution |
+| `toolSearchStrategyName` | Name of the `ToolSearchStrategy` CDI bean with which the LLM discovers the tools it needs instead of receiving them all upfront |
+| `hallucinatedToolNameStrategyName` | Name of a `Function<ToolExecutionRequest, ToolExecutionResultMessage>` CDI bean that answers the LLM when it asks for a tool that does not exist |
 | `chatMemoryName` | Name of the `ChatMemory` CDI bean |
 | `chatMemoryProviderName` | Name of the `ChatMemoryProvider` CDI bean |
 | `contentRetrieverName` | Name of the `ContentRetriever` CDI bean |
@@ -46,7 +49,14 @@ The proxy is registered as a CDI bean and can be injected into any CDI-managed b
 | `inputGuardrailNames` | Names of `InputGuardrail` CDI beans |
 | `outputGuardrails` | Array of `OutputGuardrail` classes |
 | `outputGuardrailNames` | Names of `OutputGuardrail` CDI beans |
+| `inputGuardrailsConfigName` | Name of the `InputGuardrailsConfig` CDI bean |
+| `outputGuardrailsConfigName` | Name of the `OutputGuardrailsConfig` CDI bean, such as the maximum number of retries |
+| `systemMessageTransformerName` | Name of a `UnaryOperator<String>` or `BiFunction<String, InvocationContext, String>` CDI bean that transforms the system message before each call to the LLM |
 | `listenerNames` | Names of `AiServiceListener` CDI beans |
+
+A bean named by `toolProviderNames`, `toolSearchStrategyName`, `hallucinatedToolNameStrategyName`,
+`inputGuardrailsConfigName`, `outputGuardrailsConfigName` or `systemMessageTransformerName` that cannot be resolved,
+or that has the wrong type, is logged as a warning and ignored.
 
 ## Tool Error Handling
 

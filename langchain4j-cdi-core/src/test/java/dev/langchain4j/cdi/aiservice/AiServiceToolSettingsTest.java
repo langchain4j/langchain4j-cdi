@@ -22,6 +22,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.Test;
 
 /** Tests the tool-loop settings of {@code @RegisterAIService}. */
@@ -70,6 +74,13 @@ class AiServiceToolSettingsTest {
         String chat(String message);
     }
 
+    @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
+    @RegisterAIService(tools = Ping.class, toolExecutorName = "missingExecutor")
+    interface MissingExecutorService {
+
+        String chat(String message);
+    }
+
     @Test
     void stopsAfterMaxToolCallingRoundTrips() {
         Instance<Object> lookup = lookup(new Ping(), call -> AiMessage.from(pingRequest("1")));
@@ -103,6 +114,41 @@ class AiServiceToolSettingsTest {
                 CommonAIServiceCreator.create(lookup, ConcurrentService.class).chat("ping"));
         assertEquals(2, ping.threads.size());
         assertTrue(ping.threads.stream().noneMatch(thread -> thread == Thread.currentThread()));
+    }
+
+    @Test
+    void runsTheToolsConcurrentlyOnTheDefaultExecutorWhenTheNamedOneIsMissing() {
+        Ping ping = new Ping();
+        Instance<Object> lookup = lookup(ping, AiServiceToolSettingsTest::twoPingsThenDone);
+        Logger logger = Logger.getLogger(ToolLoopSettings.class.getName());
+        List<LogRecord> records = new CopyOnWriteArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                records.add(record);
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        logger.addHandler(handler);
+        try {
+            assertEquals(
+                    "done",
+                    CommonAIServiceCreator.create(lookup, MissingExecutorService.class)
+                            .chat("ping"));
+        } finally {
+            logger.removeHandler(handler);
+        }
+
+        assertEquals(2, ping.threads.size());
+        assertTrue(ping.threads.stream().noneMatch(thread -> thread == Thread.currentThread()));
+        assertTrue(records.stream()
+                .anyMatch(r -> r.getLevel() == Level.WARNING
+                        && List.of(r.getParameters()).contains("missingExecutor")));
     }
 
     /** The first answer of the model asks for two tool calls, the next one ends the conversation. */

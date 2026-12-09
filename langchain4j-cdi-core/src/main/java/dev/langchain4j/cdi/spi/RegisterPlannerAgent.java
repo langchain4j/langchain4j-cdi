@@ -131,6 +131,14 @@ public @interface RegisterPlannerAgent {
     boolean compensateOnError() default false;
 
     /**
+     * CDI bean name of a {@code Supplier<Object>} giving the memory id of an invocation whose method has no
+     * {@code @MemoryId} parameter. Supports expressions.
+     *
+     * @return the default memory id supplier bean name
+     */
+    String defaultMemoryIdSupplierName() default "";
+
+    /**
      * CDI bean name of the Planner implementation. Blank means the interface must declare a @PlannerSupplier method.
      *
      * @return the planner bean name

@@ -1,5 +1,6 @@
 package dev.langchain4j.cdi.aiservice;
 
+import dev.langchain4j.service.AiServices;
 import jakarta.enterprise.inject.Instance;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
@@ -49,6 +50,15 @@ public record ToolLoopSettings(int maxToolCallingRoundTrips, boolean executeTool
                     new Object[] {executorName, ownerName});
         }
         return new ToolLoopSettings(maxToolCallingRoundTrips, true, executor);
+    }
+
+    /**
+     * Applies the settings to an AI service builder, leaving the LangChain4j defaults for those that are not set.
+     *
+     * @param builder the AI service builder
+     */
+    public void applyTo(AiServices<?> builder) {
+        apply(builder::maxToolCallingRoundTrips, builder::executeToolsConcurrently, builder::executeToolsConcurrently);
     }
 
     /**

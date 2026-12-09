@@ -129,6 +129,14 @@ public @interface RegisterSupervisorAgent {
     boolean compensateOnError() default false;
 
     /**
+     * CDI bean name of a {@code Supplier<Object>} giving the memory id of an invocation whose method has no
+     * {@code @MemoryId} parameter. Supports expressions.
+     *
+     * @return the default memory id supplier bean name
+     */
+    String defaultMemoryIdSupplierName() default "";
+
+    /**
      * CDI bean name of the chat model used by the supervisor. Use {@code "#default"} for the default bean.
      *
      * @return the chat model bean name
@@ -155,6 +163,14 @@ public @interface RegisterSupervisorAgent {
      * @return the supervisor context
      */
     String supervisorContext() default "";
+
+    /**
+     * CDI bean name of a {@code Function<AgenticScope, String>} generating the request sent to the supervisor from the
+     * agentic scope. Blank keeps the LangChain4j default. Supports expressions.
+     *
+     * @return the request generator bean name
+     */
+    String requestGeneratorName() default "";
 
     /**
      * Strategy for how sub-agent context is shared with the supervisor.

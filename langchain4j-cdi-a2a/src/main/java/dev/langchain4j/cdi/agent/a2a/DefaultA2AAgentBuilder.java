@@ -2,6 +2,7 @@ package dev.langchain4j.cdi.agent.a2a;
 
 import dev.langchain4j.agentic.AgenticServices;
 import dev.langchain4j.agentic.internal.A2AClientBuilder;
+import dev.langchain4j.agentic.observability.A2AStreamingClientListener;
 import dev.langchain4j.agentic.observability.AgentListener;
 import dev.langchain4j.cdi.agent.CommonAgentCreator;
 import dev.langchain4j.cdi.agent.spi.A2AAgentBuilder;
@@ -64,6 +65,15 @@ public class DefaultA2AAgentBuilder implements A2AAgentBuilder {
                 requireBean(lookup, annotation.agentCardHeadersName(), Supplier.class, owner, "agentCardHeadersName");
         if (agentCardHeaders != null) {
             builder.agentCardHeaders(agentCardHeaders);
+        }
+        A2AStreamingClientListener<?> streamingClientListener = requireBean(
+                lookup,
+                annotation.streamingClientListenerName(),
+                A2AStreamingClientListener.class,
+                owner,
+                "streamingClientListenerName");
+        if (streamingClientListener != null) {
+            builder.streamingClientListener(streamingClientListener);
         }
         CommonAgentCreator.applyActivationCondition(
                 builder::activationCondition,

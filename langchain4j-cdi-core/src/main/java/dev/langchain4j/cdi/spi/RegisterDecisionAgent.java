@@ -118,6 +118,14 @@ public @interface RegisterDecisionAgent {
     double threshold() default Double.NaN;
 
     /**
+     * CDI bean name of the {@link dev.langchain4j.model.decision.request.DecisionRequestParameters} sent to the
+     * decision model. Blank keeps the default parameters of the decision model. Supports expressions.
+     *
+     * @return the decision request parameters bean name
+     */
+    String requestParametersName() default "";
+
+    /**
      * CDI bean name of a {@code Predicate<AgenticScope>} that controls the condition under which this agent runs when
      * it is invoked as a subagent of an agentic system. Blank means no activation condition is applied.
      *

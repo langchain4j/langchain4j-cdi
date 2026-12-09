@@ -131,6 +131,15 @@ public @interface RegisterA2AAgent {
     String agentCardHeadersName() default "";
 
     /**
+     * CDI bean name of an {@code A2AStreamingClientListener} called on each update event of a streaming A2A response;
+     * it can stop consuming the stream and return early. Creation fails when the bean cannot be resolved. Supports
+     * expressions.
+     *
+     * @return the streaming client listener bean name
+     */
+    String streamingClientListenerName() default "";
+
+    /**
      * CDI bean name of a {@code Predicate<AgenticScope>} that controls whether this agent runs when it is invoked as a
      * sub-agent of an agentic system. Blank means no activation condition. Supports expressions.
      *
