@@ -126,6 +126,20 @@ public interface ApprovalAgent {
 }
 ```
 
+## Simple Agent Tool Options
+
+`@RegisterSimpleAgent` also controls how its tools are called, with or without an `@Agent` method, with the same
+attributes as `@RegisterAIService`:
+
+| Attribute | Description |
+|-----------|-------------|
+| `maxToolCallingRoundTrips` | Maximum number of LLM responses with tool calls in one invocation; `-1` keeps the LangChain4j default (100) |
+| `executeToolsConcurrently` | Executes the tool calls of one LLM response concurrently, on the default executor of LangChain4j |
+| `toolExecutorName` | CDI bean name of the `Executor` that runs the tool calls; setting it also enables concurrent execution |
+
+When `toolExecutorName` names a bean that cannot be resolved, a warning is logged and the tools run concurrently on
+the default executor.
+
 ## A2A Agent Options
 
 `@RegisterA2AAgent` (module `langchain4j-cdi-a2a`) also takes:

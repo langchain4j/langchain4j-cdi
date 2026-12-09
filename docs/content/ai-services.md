@@ -34,6 +34,9 @@ The proxy is registered as a CDI bean and can be injected into any CDI-managed b
 | `tools` | Array of tool classes (alternative to `toolProviderName`) |
 | `toolArgumentsErrorHandlerName` | Name of the `ToolArgumentsErrorHandler` CDI bean, called when the LLM generates invalid tool arguments |
 | `toolExecutionErrorHandlerName` | Name of the `ToolExecutionErrorHandler` CDI bean, called when a tool throws |
+| `maxToolCallingRoundTrips` | Maximum number of LLM responses with tool calls in one invocation; `-1` keeps the LangChain4j default (100) |
+| `executeToolsConcurrently` | Executes the tool calls of one LLM response concurrently, on the default executor of LangChain4j |
+| `toolExecutorName` | Name of the `Executor` CDI bean that runs the tool calls; setting it also enables concurrent execution |
 | `chatMemoryName` | Name of the `ChatMemory` CDI bean |
 | `chatMemoryProviderName` | Name of the `ChatMemoryProvider` CDI bean |
 | `contentRetrieverName` | Name of the `ContentRetriever` CDI bean |

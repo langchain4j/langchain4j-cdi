@@ -51,6 +51,7 @@ import dev.langchain4j.agentic.workflow.impl.ParallelMapperServiceImpl;
 import dev.langchain4j.agentic.workflow.impl.SequentialAgentServiceImpl;
 import dev.langchain4j.cdi.aiservice.CdiLookupHelper;
 import dev.langchain4j.cdi.aiservice.ToolErrorHandlers;
+import dev.langchain4j.cdi.aiservice.ToolLoopSettings;
 import dev.langchain4j.cdi.spi.RegisterA2AAgent;
 import dev.langchain4j.cdi.spi.RegisterConditionalAgent;
 import dev.langchain4j.cdi.spi.RegisterDecisionAgent;
@@ -1151,7 +1152,8 @@ public class CommonAgentCreator {
             RetrievalAugmentor retrievalAugmentor,
             ContentRetriever contentRetriever,
             List<InputGuardrail> inputGuardrails,
-            List<OutputGuardrail> outputGuardrails) {
+            List<OutputGuardrail> outputGuardrails,
+            ToolLoopSettings toolLoopSettings) {
 
         static AgentComponents resolve(RegisterSimpleAgent ann, Instance<Object> lookup, String interfaceName) {
             ToolProvider toolProvider =
@@ -1196,7 +1198,13 @@ public class CommonAgentCreator {
                     retrievalAugmentor,
                     contentRetriever,
                     inputGuardrails,
-                    outputGuardrails);
+                    outputGuardrails,
+                    ToolLoopSettings.resolve(
+                            lookup,
+                            ann.maxToolCallingRoundTrips(),
+                            ann.executeToolsConcurrently(),
+                            ann.toolExecutorName(),
+                            interfaceName));
         }
 
         void applyTo(AiServices<?> builder) {
@@ -1227,6 +1235,10 @@ public class CommonAgentCreator {
             if (!outputGuardrails.isEmpty()) {
                 builder.outputGuardrails(outputGuardrails);
             }
+            toolLoopSettings.apply(
+                    builder::maxToolCallingRoundTrips,
+                    builder::executeToolsConcurrently,
+                    builder::executeToolsConcurrently);
         }
 
         @SuppressWarnings("unchecked")
@@ -1258,6 +1270,10 @@ public class CommonAgentCreator {
             if (!outputGuardrails.isEmpty()) {
                 builder.outputGuardrails(outputGuardrails.toArray(OutputGuardrail[]::new));
             }
+            toolLoopSettings.apply(
+                    builder::maxToolCallingRoundTrips,
+                    builder::executeToolsConcurrently,
+                    builder::executeToolsConcurrently);
         }
     }
 

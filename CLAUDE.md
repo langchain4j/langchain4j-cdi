@@ -149,6 +149,8 @@ Resolution is performed by the `ExpressionResolver` SPI (`dev.langchain4j.cdi.sp
 
 **Tool error handlers:** `toolArgumentsErrorHandlerName` / `toolExecutionErrorHandlerName` (on `@RegisterAIService` and `@RegisterSimpleAgent`) name `ToolArgumentsErrorHandler` / `ToolExecutionErrorHandler` beans. When the service has tools and one is blank, `ToolErrorHandlers` installs the LangChain4j recommended handler (`sendExceptionMessageToLlm()` for arguments, `failInvocationUnlessVisibleToLlm()` for execution) and logs it at `INFO`.
 
+**Tool loop:** `@RegisterAIService` and `@RegisterSimpleAgent` also take `maxToolCallingRoundTrips` (`-1` keeps the LangChain4j default), `executeToolsConcurrently` and `toolExecutorName` (an `Executor` bean; setting it enables concurrent execution). `ToolLoopSettings` resolves them and applies them to the `AiServices` builder, or to the `AgentBuilder` of an `@Agent` method.
+
 ### Registering Agents
 
 Agents are declared using one of 11 per-topology stereotype annotations. Each annotation shares a common set of attributes and may include topology-specific and hook attributes.
