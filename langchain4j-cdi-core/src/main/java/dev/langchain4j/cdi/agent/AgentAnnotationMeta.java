@@ -73,6 +73,7 @@ public record AgentAnnotationMeta(
      * @param interfaceClass the interface to inspect
      * @return the detected meta, or {@code null} if no recognized annotation is found
      */
+    @SuppressWarnings("deprecation") // summarizedContext is still read on the topologies that ignore it
     public static AgentAnnotationMeta detect(Class<?> interfaceClass) {
         if (!interfaceClass.isInterface()) return null;
         RegisterSimpleAgent simple = interfaceClass.getAnnotation(RegisterSimpleAgent.class);

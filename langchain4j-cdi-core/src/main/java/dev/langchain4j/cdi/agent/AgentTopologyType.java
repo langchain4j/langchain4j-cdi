@@ -23,5 +23,9 @@ public enum AgentTopologyType {
     /** Wraps an MCP server tool as an agent. */
     MCP_CLIENT,
     /** Injects a human-in-the-loop step that pauses execution and waits for human input. */
-    HUMAN_IN_THE_LOOP
+    HUMAN_IN_THE_LOOP,
+    /** A decision agent backed by a decision model. */
+    DECISION,
+    /** An agent taken already built from the LangChain4j {@code AgentsRegistry}. */
+    REGISTRY
 }

@@ -27,6 +27,7 @@ import dev.langchain4j.agentic.internal.McpService;
 import dev.langchain4j.agentic.internal.NonAiAgentInstance;
 import dev.langchain4j.agentic.observability.AgentListener;
 import dev.langchain4j.agentic.planner.AgentArgument;
+import dev.langchain4j.agentic.planner.AgentCondition;
 import dev.langchain4j.agentic.planner.AgentInstance;
 import dev.langchain4j.agentic.planner.AgenticService;
 import dev.langchain4j.agentic.planner.AgentsRegistry;
@@ -171,6 +172,8 @@ public class CommonAgentCreator {
      * @return a proxy implementing the agent interface and standard framework interfaces
      */
     public static <X> X create(Instance<Object> lookup, Class<X> interfaceClass) {
+        warnIfSummarizedContextIgnored(interfaceClass);
+
         RegisterSimpleAgent simple = interfaceClass.getAnnotation(RegisterSimpleAgent.class);
         if (simple != null) return createForSimple(lookup, interfaceClass, simple);
 
@@ -213,6 +216,23 @@ public class CommonAgentCreator {
         throw new IllegalArgumentException("Interface " + interfaceClass.getName()
                 + " must be annotated with a per-topology stereotype"
                 + " (@RegisterSimpleAgent, @RegisterLoopAgent, etc.)");
+    }
+
+    /**
+     * Only the prompt of an AI agent can receive a summarized context: on the other topologies the attribute is
+     * deprecated and has no effect. The simple agents without an {@code @Agent} method are warned about in
+     * {@link #createForSimple}.
+     */
+    private static void warnIfSummarizedContextIgnored(Class<?> interfaceClass) {
+        AgentAnnotationMeta meta = AgentAnnotationMeta.detect(interfaceClass);
+        if (meta != null
+                && meta.annotationClass() != RegisterSimpleAgent.class
+                && meta.rawSummarizedContext().length > 0) {
+            LOGGER.log(
+                    Level.WARNING,
+                    "summarizedContext is ignored on {0}: only an @RegisterSimpleAgent with an @Agent method can use it",
+                    interfaceClass.getName());
+        }
     }
 
     // =========================================================================
@@ -260,6 +280,11 @@ public class CommonAgentCreator {
                                 builder.optional(ann.optional());
                                 applySummarizedContext(builder::summarizedContext, ann.summarizedContext());
                                 applyListener(builder::listener, ann.agentListenerName(), lookup);
+                                applyActivationCondition(
+                                        builder::activationCondition,
+                                        ann.activationConditionName(),
+                                        ann.activationConditionDescription(),
+                                        lookup);
                             })
                             .subAgentResolver(agentClass -> {
                                 Instance<?> instance = lookup.select(agentClass);
@@ -275,6 +300,12 @@ public class CommonAgentCreator {
                     "helperNames is ignored on {0}: helper objects need an entry method annotated with @Agent",
                     interfaceClass.getName());
         }
+        if (ann.summarizedContext().length > 0) {
+            LOGGER.log(
+                    Level.WARNING,
+                    "summarizedContext is ignored on {0}: it needs an entry method annotated with @Agent",
+                    interfaceClass.getName());
+        }
 
         X aiService = buildAiServiceForSimple(interfaceClass, ann, chatModel, streamingChatModel, lookup);
         String description = CdiLookupHelper.resolveExpression(ann.description());
@@ -282,8 +313,18 @@ public class CommonAgentCreator {
         String outputKey = resolveOutputKey(ann.typedOutputKey(), ann.outputKey());
         if (!hasText(outputKey)) outputKey = "";
         AgentListener listener = CdiLookupHelper.resolveSingle(lookup, AgentListener.class, ann.agentListenerName());
+        AgentCondition activationCondition =
+                resolveActivationCondition(ann.activationConditionName(), ann.activationConditionDescription(), lookup);
         NonAiAgentInstance agentInstance = buildNonAiAgentInstance(
-                interfaceClass, entryMethod, ann.name(), description, outputKey, ann.async(), ann.optional(), listener);
+                interfaceClass,
+                entryMethod,
+                ann.name(),
+                description,
+                outputKey,
+                ann.async(),
+                ann.optional(),
+                listener,
+                activationCondition);
         InvocationHandler handler = (proxy, method, args) -> {
             Class<?> declaringClass = method.getDeclaringClass();
             if (declaringClass == Object.class) {
@@ -339,6 +380,11 @@ public class CommonAgentCreator {
         if (ann.compensateOnError()) {
             sequenceBuilder.compensateOnError(true);
         }
+        applyActivationCondition(
+                sequenceBuilder::activationCondition,
+                ann.activationConditionName(),
+                ann.activationConditionDescription(),
+                lookup);
         return buildComposed(
                 sequenceBuilder,
                 ann.name(),
@@ -368,6 +414,11 @@ public class CommonAgentCreator {
         if (ann.compensateOnError()) {
             loopBuilder.compensateOnError(true);
         }
+        applyActivationCondition(
+                loopBuilder::activationCondition,
+                ann.activationConditionName(),
+                ann.activationConditionDescription(),
+                lookup);
         return buildComposed(
                 loopBuilder,
                 ann.name(),
@@ -392,6 +443,11 @@ public class CommonAgentCreator {
         if (ann.compensateOnError()) {
             parallelBuilder.compensateOnError(true);
         }
+        applyActivationCondition(
+                parallelBuilder::activationCondition,
+                ann.activationConditionName(),
+                ann.activationConditionDescription(),
+                lookup);
         return buildComposed(
                 parallelBuilder,
                 ann.name(),
@@ -422,6 +478,11 @@ public class CommonAgentCreator {
         if (ann.compensateOnError()) {
             mapperBuilder.compensateOnError(true);
         }
+        applyActivationCondition(
+                mapperBuilder::activationCondition,
+                ann.activationConditionName(),
+                ann.activationConditionDescription(),
+                lookup);
         return buildComposed(
                 mapperBuilder,
                 ann.name(),
@@ -454,6 +515,11 @@ public class CommonAgentCreator {
         if (ann.compensateOnError()) {
             conditionalBuilder.compensateOnError(true);
         }
+        applyActivationCondition(
+                conditionalBuilder::activationCondition,
+                ann.activationConditionName(),
+                ann.activationConditionDescription(),
+                lookup);
         return buildComposed(
                 conditionalBuilder,
                 ann.name(),
@@ -560,6 +626,12 @@ public class CommonAgentCreator {
         applyListener(builder::listener, ann.agentListenerName(), lookup);
         applyErrorHandler(builder::errorHandler, ann.errorHandlerName(), lookup);
         applyOutputProvider(builder::output, ann.outputProviderName(), lookup);
+        applyBeforeCall(builder::beforeCall, ann.beforeCallName(), lookup);
+        applyActivationCondition(
+                builder::activationCondition,
+                ann.activationConditionName(),
+                ann.activationConditionDescription(),
+                lookup);
         return builder.build();
     }
 
@@ -577,6 +649,11 @@ public class CommonAgentCreator {
         if (ann.compensateOnError()) {
             plannerBuilder.compensateOnError(true);
         }
+        applyActivationCondition(
+                plannerBuilder::activationCondition,
+                ann.activationConditionName(),
+                ann.activationConditionDescription(),
+                lookup);
         return buildComposed(
                 plannerBuilder,
                 ann.name(),
@@ -683,7 +760,15 @@ public class CommonAgentCreator {
         HumanInTheLoop spec = builder.build();
         Method entryMethod = findEntryMethod(interfaceClass);
         NonAiAgentInstance agentInstance = buildNonAiAgentInstance(
-                interfaceClass, entryMethod, ann.name(), description, outputKey, ann.async(), ann.optional(), listener);
+                interfaceClass,
+                entryMethod,
+                ann.name(),
+                description,
+                outputKey,
+                ann.async(),
+                ann.optional(),
+                listener,
+                spec.activationCondition());
         InvocationHandler handler = (proxy, method, args) -> {
             Class<?> declaringClass = method.getDeclaringClass();
             if (declaringClass == Object.class) {
@@ -828,6 +913,7 @@ public class CommonAgentCreator {
      * @param rawName the raw (possibly expression) name from the annotation
      * @param description already-resolved description (empty string when absent)
      * @param outputKey already-resolved output key (empty string when absent)
+     * @param activationCondition the activation condition of the agent, or {@code null} when it has none
      */
     private static NonAiAgentInstance buildNonAiAgentInstance(
             Class<?> interfaceClass,
@@ -837,23 +923,13 @@ public class CommonAgentCreator {
             String outputKey,
             boolean async,
             boolean optional,
-            AgentListener listener) {
+            AgentListener listener,
+            AgentCondition activationCondition) {
         String name = CdiLookupHelper.resolveExpression(rawName);
         if (!hasText(name)) {
             name = entryMethod != null ? entryMethod.getName() : interfaceClass.getSimpleName();
         }
         List<AgentArgument> arguments = entryMethod != null ? AgentUtil.argumentsFromMethod(entryMethod) : List.of();
-        if (optional) {
-            return new OptionalNonAiAgentInstance(
-                    interfaceClass,
-                    name,
-                    description,
-                    entryMethod != null ? entryMethod.getGenericReturnType() : String.class,
-                    outputKey,
-                    async,
-                    arguments,
-                    listener);
-        }
         return new NonAiAgentInstance(
                 interfaceClass,
                 name,
@@ -861,34 +937,10 @@ public class CommonAgentCreator {
                 entryMethod != null ? entryMethod.getGenericReturnType() : String.class,
                 outputKey,
                 async,
+                optional,
                 arguments,
-                listener);
-    }
-
-    /**
-     * Extends {@link NonAiAgentInstance} to override {@link #optional()} so that non-AI agent proxies can report
-     * themselves as optional. The upstream class does not expose an {@code optional} field; its
-     * {@link dev.langchain4j.agentic.planner.AgentInstance#optional() AgentInstance.optional()} default returns
-     * {@code false}.
-     */
-    private static class OptionalNonAiAgentInstance extends NonAiAgentInstance {
-
-        OptionalNonAiAgentInstance(
-                Class<?> type,
-                String name,
-                String description,
-                java.lang.reflect.Type outputType,
-                String outputKey,
-                boolean async,
-                List<AgentArgument> arguments,
-                AgentListener listener) {
-            super(type, name, description, outputType, outputKey, async, arguments, listener);
-        }
-
-        @Override
-        public boolean optional() {
-            return true;
-        }
+                listener,
+                activationCondition);
     }
 
     @SuppressWarnings("unchecked")
@@ -1012,8 +1064,8 @@ public class CommonAgentCreator {
     //  Simple, A2A, MCP, and HITL topologies lack output() on their builders (AgentBuilder, A2AAgentBuilder,
     //  McpService, HumanInTheLoop). Add outputProviderName to those annotations when the framework exposes it.
 
-    // TODO: beforeCall is only supported on AgenticService builders (sequence, loop, parallel, parallelMapper,
-    //  conditional, planner). Supervisor, Simple, A2A, MCP, and HITL lack beforeCall() on their builders.
+    // TODO: beforeCall is only supported on AgenticService and SupervisorAgentService builders. Simple, A2A, MCP,
+    //  and HITL lack beforeCall() on their builders.
     //  Add beforeCallName to those annotations when the framework exposes it.
 
     private static void applyErrorHandler(
@@ -1280,23 +1332,38 @@ public class CommonAgentCreator {
      * @param rawActivationConditionDescription the description, possibly an expression or blank
      * @param lookup CDI lookup instance for resolving the bean
      */
-    @SuppressWarnings("unchecked")
     public static void applyActivationCondition(
             BiConsumer<String, Predicate<AgenticScope>> setter,
             String rawActivationConditionName,
             String rawActivationConditionDescription,
             Instance<Object> lookup) {
+        AgentCondition condition =
+                resolveActivationCondition(rawActivationConditionName, rawActivationConditionDescription, lookup);
+        if (condition != null) {
+            setter.accept(condition.description(), condition.predicate());
+        }
+    }
+
+    /**
+     * Resolves the activation condition named by an agent annotation, for the agents built without a builder that takes
+     * it.
+     *
+     * @return the condition, or {@code null} when the name is blank or the bean cannot be resolved
+     */
+    @SuppressWarnings("unchecked")
+    private static AgentCondition resolveActivationCondition(
+            String rawActivationConditionName, String rawActivationConditionDescription, Instance<Object> lookup) {
         String name = CdiLookupHelper.resolveExpression(rawActivationConditionName);
         if (!hasText(name)) {
-            return;
+            return null;
         }
         Predicate<AgenticScope> condition = CdiLookupHelper.resolveByRawType(lookup, name, Predicate.class);
         if (condition == null) {
             LOGGER.log(Level.WARNING, "Activation condition ''{0}'' is not resolvable as Predicate, skipping", name);
-            return;
+            return null;
         }
         String description = CdiLookupHelper.resolveExpression(rawActivationConditionDescription);
-        setter.accept(hasText(description) ? description : "<unknown>", condition);
+        return new AgentCondition(hasText(description) ? description : "<unknown>", condition);
     }
 
     /**

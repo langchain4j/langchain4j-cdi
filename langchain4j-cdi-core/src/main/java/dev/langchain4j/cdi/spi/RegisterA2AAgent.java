@@ -74,10 +74,14 @@ public @interface RegisterA2AAgent {
     boolean optional() default false;
 
     /**
-     * Names of other agents whose conversation context should be summarized and injected into this agent's prompt.
+     * Ignored: only the prompt of an AI agent can receive a summarized context, and the LangChain4j builder of this
+     * topology has no such setting. A warning is logged when it is set.
      *
      * @return the agent names for context summarization
+     * @deprecated ignored by this topology; set {@code summarizedContext} on the {@link RegisterSimpleAgent} whose
+     *     prompt needs it
      */
+    @Deprecated(since = "1.6.0")
     String[] summarizedContext() default {};
 
     /**

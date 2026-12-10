@@ -38,7 +38,7 @@ All 11 topologies share these attributes:
 | `outputKey` | `String` | `""` | Key for storing output in `AgenticScope` |
 | `typedOutputKey` | `Class<? extends TypedKey<?>>` | `Agent.NoTypedKey.class` | Type-safe output key |
 | `optional` | `boolean` | `false` | Skip silently when arguments are missing |
-| `summarizedContext` | `String[]` | `{}` | Agent names whose context to summarize and inject |
+| `summarizedContext` | `String[]` | `{}` | Agent names whose context to summarize and inject into the prompt. Used only by a Simple agent with an `@Agent` method; deprecated on the other topologies, where it is ignored with a warning |
 | `agentListenerName` | `String` | `""` | CDI bean name of an `AgentListener` |
 
 ## Hook Attributes
@@ -49,7 +49,7 @@ Some topologies support callback hooks resolved as CDI beans by name:
 |-----------|-----------|------------|
 | `errorHandlerName` | `Function<ErrorContext, ErrorRecoveryResult>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor |
 | `outputProviderName` | `Function<AgenticScope, Object>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor |
-| `beforeCallName` | `Consumer<AgenticScope>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner |
+| `beforeCallName` | `Consumer<AgenticScope>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor |
 
 ## Non-AI Agents
 
@@ -111,8 +111,9 @@ that interface.
 
 An activation condition decides whether an agent runs when it is invoked as a sub-agent; when it is false the agent
 is skipped. `activationConditionName` names a `Predicate<AgenticScope>` bean and `activationConditionDescription`
-describes it for logs and reports. Both are available on Decision, A2A, MCP client and human-in-the-loop agents; the
-other topologies declare an `@ActivationCondition` method on a [helper bean](#helper-beans).
+describes it for logs and reports. Both are available on every topology except Registry, whose agent comes already
+built. An `@ActivationCondition` method on a [helper bean](#helper-beans) does the same; when both are set,
+`activationConditionName` takes precedence.
 
 ```java
 @RegisterHumanInTheLoopAgent(
