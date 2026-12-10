@@ -77,6 +77,7 @@ public @interface RegisterSimpleAgent {
 
     /**
      * Names of other agents whose conversation context should be summarized and injected into this agent's prompt.
+     * Needs an entry method annotated with {@code @Agent}; ignored otherwise, with a warning.
      *
      * @return the agent names for context summarization
      */
@@ -222,4 +223,20 @@ public @interface RegisterSimpleAgent {
      * @return the output guardrail bean names
      */
     String[] outputGuardrailNames() default {};
+
+    /**
+     * CDI bean name of a {@code Predicate<AgenticScope>} that controls whether this agent runs when it is invoked as a
+     * sub-agent of an agentic system. Blank means no activation condition. Takes precedence over an
+     * {@code @ActivationCondition} method of the interface or of a helper bean. Supports expressions.
+     *
+     * @return the activation condition bean name
+     */
+    String activationConditionName() default "";
+
+    /**
+     * Human-readable description of the activation condition, used in logs, listeners and reports.
+     *
+     * @return the activation condition description
+     */
+    String activationConditionDescription() default "";
 }

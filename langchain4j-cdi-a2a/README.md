@@ -63,6 +63,8 @@ Each agentic topology has a dedicated CDI stereotype annotation. Use the annotat
 | `@RegisterA2AAgent` | A2A | Connects to a remote agent via the A2A protocol over HTTP |
 | `@RegisterMcpClientAgent` | MCP_CLIENT | Wraps an MCP server tool as an agent |
 | `@RegisterHumanInTheLoopAgent` | HUMAN_IN_THE_LOOP | Pauses an agentic workflow to collect human input |
+| `@RegisterDecisionAgent` | DECISION | Agent backed by a decision model |
+| `@RegisterRegistryAgent` | REGISTRY | Agent taken already built from the LangChain4j `AgentsRegistry` |
 
 All annotations target interfaces and must be applied only to interfaces. They are CDI stereotypes that declare a default scope of `ApplicationScoped`.
 
@@ -506,7 +508,7 @@ public class AgentProducers {
 |---|---|---|
 | Default scope | `RequestScoped` | `ApplicationScoped` |
 | Moderation model | Supported | Not supported |
-| Agent topologies | N/A | 11 topologies (SIMPLE, SEQUENCE, LOOP, PARALLEL, PARALLEL_MAPPER, CONDITIONAL, SUPERVISOR, PLANNER, A2A, MCP_CLIENT, HUMAN_IN_THE_LOOP) |
+| Agent topologies | N/A | 13 topologies (SIMPLE, SEQUENCE, LOOP, PARALLEL, PARALLEL_MAPPER, CONDITIONAL, SUPERVISOR, PLANNER, A2A, MCP_CLIENT, HUMAN_IN_THE_LOOP, DECISION, REGISTRY) |
 | Sub-agent orchestration | N/A | Via `subAgentNames` |
 | Output key / agentic scope | N/A | Supported |
 | Agent listener | N/A | Via `agentListenerName` |

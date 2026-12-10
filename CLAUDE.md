@@ -163,10 +163,10 @@ Agents are declared using one of 11 per-topology stereotype annotations. Each an
 | `outputKey` | `String` | `""` | Key for storing output in `AgenticScope` |
 | `typedOutputKey` | `Class<? extends TypedKey<?>>` | `Agent.NoTypedKey.class` | Type-safe output key (takes precedence over `outputKey`) |
 | `optional` | `boolean` | `false` | Skip silently when arguments are missing |
-| `summarizedContext` | `String[]` | `{}` | Agent names whose context to summarize and inject |
+| `summarizedContext` | `String[]` | `{}` | Agent names whose context to summarize and inject into the prompt. Used only by a Simple agent with an `@Agent` method; deprecated on the other topologies, where it is ignored with a warning |
 | `agentListenerName` | `String` | `""` | CDI bean name of an `AgentListener` |
 
-Note: `async` is available on Simple, A2A, MCP, and HITL topologies only.
+Note: `async` is available on Simple, A2A, MCP, and HITL topologies only. `activationConditionName` / `activationConditionDescription` (a `Predicate<AgenticScope>` bean deciding whether the agent runs as a sub-agent; takes precedence over an `@ActivationCondition` helper method) are available on every topology except Registry.
 
 **Hook/callback attributes and topology availability:**
 
@@ -174,11 +174,11 @@ Note: `async` is available on Simple, A2A, MCP, and HITL topologies only.
 |-----------|-----------|------------|
 | `errorHandlerName` | `Function<ErrorContext, ErrorRecoveryResult>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor |
 | `outputProviderName` | `Function<AgenticScope, Object>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor |
-| `beforeCallName` | `Consumer<AgenticScope>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner |
+| `beforeCallName` | `Consumer<AgenticScope>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor |
 
 These hooks resolve CDI beans by name. Due to Java type erasure on generics, beans are resolved as `Object` and cast — the bean must implement the correct functional interface. A warning is logged if the resolved bean has the wrong type.
 
-Topologies missing an attribute lack `output()` or `beforeCall()` on their framework builder (`AgentBuilder`, `A2AAgentBuilder`, `McpService`, `HumanInTheLoop`, `SupervisorAgentService`). TODO comments in `CommonAgentCreator` track these gaps for future framework releases.
+Topologies missing an attribute lack `output()` or `beforeCall()` on their framework builder (`AgentBuilder`, `A2AAgentBuilder`, `McpService`, `HumanInTheLoop`). TODO comments in `CommonAgentCreator` track these gaps for future framework releases.
 
 **Helper beans:** `helperNames` (Simple, Sequence, Loop, Parallel, ParallelMapper, Conditional, Supervisor, Planner, Decision) names CDI beans passed to LangChain4j as *helper objects*: their instance methods carry the declarative helper annotations (`@Output`, `@ExitCondition`, `@ErrorHandler`, `@BeforeCall`, `@ChatModelSupplier`, ...). Simple `@Agent` agents get them through `AgentConfigurator.helperObjectsResolver`; composed topologies through the `*ServiceImpl(Class, Method, List<Object>)` constructors, used only when `helperNames` is set, because the `AgenticServices` builders take no helper objects.
 
