@@ -17,6 +17,7 @@ import dev.langchain4j.agentic.declarative.ParallelMapperAgent;
 import dev.langchain4j.agentic.declarative.PlannerSupplier;
 import dev.langchain4j.agentic.declarative.SequenceAgent;
 import dev.langchain4j.agentic.declarative.TypedKey;
+import dev.langchain4j.agentic.internal.AbstractServiceBuilder;
 import dev.langchain4j.agentic.internal.AgentExecutor;
 import dev.langchain4j.agentic.internal.AgentHelpers;
 import dev.langchain4j.agentic.internal.AgentInvoker;
@@ -49,6 +50,7 @@ import dev.langchain4j.agentic.workflow.impl.LoopAgentServiceImpl;
 import dev.langchain4j.agentic.workflow.impl.ParallelAgentServiceImpl;
 import dev.langchain4j.agentic.workflow.impl.ParallelMapperServiceImpl;
 import dev.langchain4j.agentic.workflow.impl.SequentialAgentServiceImpl;
+import dev.langchain4j.cdi.aiservice.AiServiceSettings;
 import dev.langchain4j.cdi.aiservice.CdiLookupHelper;
 import dev.langchain4j.cdi.aiservice.ToolErrorHandlers;
 import dev.langchain4j.cdi.aiservice.ToolLoopSettings;
@@ -72,11 +74,11 @@ import dev.langchain4j.memory.chat.ChatMemoryProvider;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.decision.DecisionModel;
+import dev.langchain4j.model.decision.request.DecisionRequestParameters;
 import dev.langchain4j.rag.RetrievalAugmentor;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.service.AiServices;
 import dev.langchain4j.service.decision.ThresholdProvider;
-import dev.langchain4j.service.tool.ToolProvider;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.literal.NamedLiteral;
 import jakarta.enterprise.inject.spi.Bean;
@@ -96,11 +98,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.ServiceLoader;
 import java.util.Set;
+import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -220,20 +224,30 @@ public class CommonAgentCreator {
     }
 
     /**
-     * Only the prompt of an AI agent can receive a summarized context: on the other topologies the attribute is
-     * deprecated and has no effect. The simple agents without an {@code @Agent} method are warned about in
-     * {@link #createForSimple}.
+     * Only the prompt of an AI agent, a simple agent with an {@code @Agent} method, can receive a summarized context:
+     * on the other topologies the attribute is deprecated and has no effect.
      */
     private static void warnIfSummarizedContextIgnored(Class<?> interfaceClass) {
         AgentAnnotationMeta meta = AgentAnnotationMeta.detect(interfaceClass);
-        if (meta != null
-                && meta.annotationClass() != RegisterSimpleAgent.class
-                && meta.rawSummarizedContext().length > 0) {
+        if (meta == null || meta.rawSummarizedContext().length == 0) {
+            return;
+        }
+        if (meta.annotationClass() != RegisterSimpleAgent.class) {
             LOGGER.log(
                     Level.WARNING,
                     "summarizedContext is ignored on {0}: only an @RegisterSimpleAgent with an @Agent method can use it",
                     interfaceClass.getName());
+        } else if (!hasAgentEntryMethod(interfaceClass)) {
+            LOGGER.log(
+                    Level.WARNING,
+                    "summarizedContext is ignored on {0}: it needs an entry method annotated with @Agent",
+                    interfaceClass.getName());
         }
+    }
+
+    private static boolean hasAgentEntryMethod(Class<?> interfaceClass) {
+        Method entryMethod = findEntryMethod(interfaceClass);
+        return entryMethod != null && entryMethod.isAnnotationPresent(Agent.class);
     }
 
     // =========================================================================
@@ -286,6 +300,13 @@ public class CommonAgentCreator {
                                         ann.activationConditionName(),
                                         ann.activationConditionDescription(),
                                         lookup);
+                                applyHook(
+                                        builder::context,
+                                        ann.contextName(),
+                                        Function.class,
+                                        "contextName",
+                                        "Function<AgenticScope, String>",
+                                        lookup);
                             })
                             .subAgentResolver(agentClass -> {
                                 Instance<?> instance = lookup.select(agentClass);
@@ -301,10 +322,10 @@ public class CommonAgentCreator {
                     "helperNames is ignored on {0}: helper objects need an entry method annotated with @Agent",
                     interfaceClass.getName());
         }
-        if (ann.summarizedContext().length > 0) {
+        if (hasText(ann.contextName())) {
             LOGGER.log(
                     Level.WARNING,
-                    "summarizedContext is ignored on {0}: it needs an entry method annotated with @Agent",
+                    "contextName is ignored on {0}: it needs an entry method annotated with @Agent",
                     interfaceClass.getName());
         }
 
@@ -378,26 +399,7 @@ public class CommonAgentCreator {
                 ? AgenticServices.sequenceBuilder(interfaceClass)
                 : new SequentialAgentServiceImpl<>(
                         interfaceClass, agenticMethod(interfaceClass, SequenceAgent.class), helpers);
-        if (ann.compensateOnError()) {
-            sequenceBuilder.compensateOnError(true);
-        }
-        applyActivationCondition(
-                sequenceBuilder::activationCondition,
-                ann.activationConditionName(),
-                ann.activationConditionDescription(),
-                lookup);
-        return buildComposed(
-                sequenceBuilder,
-                ann.name(),
-                ann.description(),
-                ann.outputKey(),
-                ann.typedOutputKey(),
-                ann.subAgentNames(),
-                ann.agentListenerName(),
-                ann.errorHandlerName(),
-                ann.outputProviderName(),
-                ann.beforeCallName(),
-                lookup);
+        return buildComposed(sequenceBuilder, ComposedAgentSettings.of(ann), lookup);
     }
 
     private static <X> X createForLoop(Instance<Object> lookup, Class<X> interfaceClass, RegisterLoopAgent ann) {
@@ -412,26 +414,7 @@ public class CommonAgentCreator {
                 ann.exitConditionDescription(),
                 ann.testAfterEachIteration(),
                 lookup);
-        if (ann.compensateOnError()) {
-            loopBuilder.compensateOnError(true);
-        }
-        applyActivationCondition(
-                loopBuilder::activationCondition,
-                ann.activationConditionName(),
-                ann.activationConditionDescription(),
-                lookup);
-        return buildComposed(
-                loopBuilder,
-                ann.name(),
-                ann.description(),
-                ann.outputKey(),
-                ann.typedOutputKey(),
-                ann.subAgentNames(),
-                ann.agentListenerName(),
-                ann.errorHandlerName(),
-                ann.outputProviderName(),
-                ann.beforeCallName(),
-                lookup);
+        return buildComposed(loopBuilder, ComposedAgentSettings.of(ann), lookup);
     }
 
     private static <X> X createForParallel(
@@ -441,26 +424,8 @@ public class CommonAgentCreator {
                 ? AgenticServices.parallelBuilder(interfaceClass)
                 : new ParallelAgentServiceImpl<>(
                         interfaceClass, agenticMethod(interfaceClass, ParallelAgent.class), helpers);
-        if (ann.compensateOnError()) {
-            parallelBuilder.compensateOnError(true);
-        }
-        applyActivationCondition(
-                parallelBuilder::activationCondition,
-                ann.activationConditionName(),
-                ann.activationConditionDescription(),
-                lookup);
-        return buildComposed(
-                parallelBuilder,
-                ann.name(),
-                ann.description(),
-                ann.outputKey(),
-                ann.typedOutputKey(),
-                ann.subAgentNames(),
-                ann.agentListenerName(),
-                ann.errorHandlerName(),
-                ann.outputProviderName(),
-                ann.beforeCallName(),
-                lookup);
+        applyExecutor(parallelBuilder::executor, ann.executorName(), lookup);
+        return buildComposed(parallelBuilder, ComposedAgentSettings.of(ann), lookup);
     }
 
     private static <X> X createForParallelMapper(
@@ -476,26 +441,8 @@ public class CommonAgentCreator {
                 : new ParallelMapperServiceImpl<>(
                         interfaceClass, agenticMethod(interfaceClass, ParallelMapperAgent.class), helpers);
         mapperBuilder.itemsProvider(itemsKey);
-        if (ann.compensateOnError()) {
-            mapperBuilder.compensateOnError(true);
-        }
-        applyActivationCondition(
-                mapperBuilder::activationCondition,
-                ann.activationConditionName(),
-                ann.activationConditionDescription(),
-                lookup);
-        return buildComposed(
-                mapperBuilder,
-                ann.name(),
-                ann.description(),
-                ann.outputKey(),
-                ann.typedOutputKey(),
-                ann.subAgentNames(),
-                ann.agentListenerName(),
-                ann.errorHandlerName(),
-                ann.outputProviderName(),
-                ann.beforeCallName(),
-                lookup);
+        applyExecutor(mapperBuilder::executor, ann.executorName(), lookup);
+        return buildComposed(mapperBuilder, ComposedAgentSettings.of(ann), lookup);
     }
 
     private static <X> X createForConditional(
@@ -513,25 +460,11 @@ public class CommonAgentCreator {
         if (conditionalSubAgents) {
             applyConditionalSubAgents(conditionalBuilder, ann, interfaceClass, lookup);
         }
-        if (ann.compensateOnError()) {
-            conditionalBuilder.compensateOnError(true);
-        }
-        applyActivationCondition(
-                conditionalBuilder::activationCondition,
-                ann.activationConditionName(),
-                ann.activationConditionDescription(),
-                lookup);
+        ComposedAgentSettings settings = ComposedAgentSettings.of(ann);
+        // the sub-agents with a condition are already added
         return buildComposed(
                 conditionalBuilder,
-                ann.name(),
-                ann.description(),
-                ann.outputKey(),
-                ann.typedOutputKey(),
-                conditionalSubAgents ? new String[0] : ann.subAgentNames(),
-                ann.agentListenerName(),
-                ann.errorHandlerName(),
-                ann.outputProviderName(),
-                ann.beforeCallName(),
+                conditionalSubAgents ? settings.withSubAgentNames(new String[0]) : settings,
                 lookup);
     }
 
@@ -601,9 +534,6 @@ public class CommonAgentCreator {
         if (chatMemoryProvider != null) {
             builder.chatMemoryProvider(chatMemoryProvider);
         }
-        if (ann.compensateOnError()) {
-            builder.compensateOnError(true);
-        }
         builder.maxAgentsInvocations(ann.maxAgentsInvocations());
         builder.contextGenerationStrategy(ann.supervisorContextStrategy());
         builder.responseStrategy(ann.supervisorResponseStrategy());
@@ -611,27 +541,35 @@ public class CommonAgentCreator {
         if (hasText(supervisorContext)) {
             builder.supervisorContext(supervisorContext);
         }
-        List<Object> subAgents = resolveSubAgents(lookup, ann.subAgentNames());
-        String resolvedOutputKey = resolveOutputKey(ann.typedOutputKey(), ann.outputKey());
+        ComposedAgentSettings settings = ComposedAgentSettings.of(ann);
+        // the supervisor builder has no outputKey(Class): a typed output key is set by its name
         configureCommonFields(
                 builder::subAgents,
                 builder::name,
                 builder::description,
                 builder::outputKey,
                 null,
-                ann.name(),
-                ann.description(),
-                resolvedOutputKey,
+                settings.name(),
+                settings.description(),
+                resolveOutputKey(settings.typedOutputKey(), settings.outputKey()),
                 Agent.NoTypedKey.class,
-                subAgents);
-        applyListener(builder::listener, ann.agentListenerName(), lookup);
-        applyErrorHandler(builder::errorHandler, ann.errorHandlerName(), lookup);
-        applyOutputProvider(builder::output, ann.outputProviderName(), lookup);
-        applyBeforeCall(builder::beforeCall, ann.beforeCallName(), lookup);
-        applyActivationCondition(
+                resolveSubAgents(lookup, settings.subAgentNames()));
+        applyComposedSettings(
+                settings,
+                builder,
+                builder::compensateOnError,
+                builder::listener,
+                builder::errorHandler,
+                builder::output,
+                builder::beforeCall,
                 builder::activationCondition,
-                ann.activationConditionName(),
-                ann.activationConditionDescription(),
+                lookup);
+        applyHook(
+                builder::requestGenerator,
+                ann.requestGeneratorName(),
+                Function.class,
+                "requestGeneratorName",
+                "Function<AgenticScope, String>",
                 lookup);
         return builder.build();
     }
@@ -647,26 +585,7 @@ public class CommonAgentCreator {
                 ? AgenticServices.plannerBuilder(interfaceClass)
                 : new PlannerBasedServiceImpl<>(interfaceClass, agenticMethod(interfaceClass, null), helpers);
         applyPlanner(plannerBuilder, ann.plannerName(), interfaceClass, lookup);
-        if (ann.compensateOnError()) {
-            plannerBuilder.compensateOnError(true);
-        }
-        applyActivationCondition(
-                plannerBuilder::activationCondition,
-                ann.activationConditionName(),
-                ann.activationConditionDescription(),
-                lookup);
-        return buildComposed(
-                plannerBuilder,
-                ann.name(),
-                ann.description(),
-                ann.outputKey(),
-                ann.typedOutputKey(),
-                ann.subAgentNames(),
-                ann.agentListenerName(),
-                ann.errorHandlerName(),
-                ann.outputProviderName(),
-                ann.beforeCallName(),
-                lookup);
+        return buildComposed(plannerBuilder, ComposedAgentSettings.of(ann), lookup);
     }
 
     private static <X> X createForA2A(Instance<Object> lookup, Class<X> interfaceClass, RegisterA2AAgent ann) {
@@ -838,6 +757,13 @@ public class CommonAgentCreator {
             builder.threshold(ann.threshold());
         }
         if (ann.typedOutputKey() != NoTypedKey.class) builder.outputKey(ann.typedOutputKey());
+        applyHook(
+                builder::requestParameters,
+                ann.requestParametersName(),
+                DecisionRequestParameters.class,
+                "requestParametersName",
+                "DecisionRequestParameters",
+                lookup);
         applyListener(builder::listener, ann.agentListenerName(), lookup);
         applyActivationCondition(
                 builder::activationCondition,
@@ -946,34 +872,58 @@ public class CommonAgentCreator {
 
     @SuppressWarnings("unchecked")
     private static <X, S extends AgenticService<S, X>> X buildComposed(
-            S builder,
-            String name,
-            String description,
-            String outputKey,
-            Class<? extends TypedKey<?>> typedOutputKey,
-            String[] subAgentNames,
-            String agentListenerName,
-            String errorHandlerName,
-            String outputProviderName,
-            String beforeCallName,
-            Instance<Object> lookup) {
-        List<Object> subAgents = resolveSubAgents(lookup, subAgentNames);
+            S builder, ComposedAgentSettings settings, Instance<Object> lookup) {
         configureCommonFields(
                 builder::subAgents,
                 builder::name,
                 builder::description,
                 builder::outputKey,
-                typedOutputKey != Agent.NoTypedKey.class ? builder::outputKey : null,
-                name,
-                description,
-                outputKey,
-                typedOutputKey,
-                subAgents);
-        applyListener(builder::listener, agentListenerName, lookup);
-        applyErrorHandler(builder::errorHandler, errorHandlerName, lookup);
-        applyOutputProvider(builder::output, outputProviderName, lookup);
-        applyBeforeCall(builder::beforeCall, beforeCallName, lookup);
+                settings.typedOutputKey() != Agent.NoTypedKey.class ? builder::outputKey : null,
+                settings.name(),
+                settings.description(),
+                settings.outputKey(),
+                settings.typedOutputKey(),
+                resolveSubAgents(lookup, settings.subAgentNames()));
+        applyComposedSettings(
+                settings,
+                builder,
+                builder::compensateOnError,
+                builder::listener,
+                builder::errorHandler,
+                builder::output,
+                builder::beforeCall,
+                builder::activationCondition,
+                lookup);
         return builder.build();
+    }
+
+    /**
+     * Applies the options and hooks that every composed topology takes, through the matching methods of its builder:
+     * the supervisor builder has them too, but is not an {@link AgenticService}.
+     */
+    private static void applyComposedSettings(
+            ComposedAgentSettings settings,
+            Object builder,
+            Consumer<Boolean> compensateOnErrorSetter,
+            Consumer<AgentListener> listenerSetter,
+            Consumer<Function<ErrorContext, ErrorRecoveryResult>> errorHandlerSetter,
+            Consumer<Function<AgenticScope, Object>> outputSetter,
+            Consumer<Consumer<AgenticScope>> beforeCallSetter,
+            BiConsumer<String, Predicate<AgenticScope>> activationConditionSetter,
+            Instance<Object> lookup) {
+        if (settings.compensateOnError()) {
+            compensateOnErrorSetter.accept(true);
+        }
+        applyListener(listenerSetter, settings.agentListenerName(), lookup);
+        applyErrorHandler(errorHandlerSetter, settings.errorHandlerName(), lookup);
+        applyOutputProvider(outputSetter, settings.outputProviderName(), lookup);
+        applyBeforeCall(beforeCallSetter, settings.beforeCallName(), lookup);
+        applyActivationCondition(
+                activationConditionSetter,
+                settings.activationConditionName(),
+                settings.activationConditionDescription(),
+                lookup);
+        applyDefaultMemoryIdSupplier(builder, settings.defaultMemoryIdSupplierName(), lookup);
     }
 
     private static void configureCommonFields(
@@ -1098,7 +1048,6 @@ public class CommonAgentCreator {
         applyHook(setter, beforeCallName, Consumer.class, "beforeCallName", "Consumer<AgenticScope>", lookup);
     }
 
-    @SuppressWarnings("unchecked")
     private static <T> void applyHook(
             Consumer<T> setter,
             String beanName,
@@ -1106,24 +1055,44 @@ public class CommonAgentCreator {
             String hookLabel,
             String expectedSignature,
             Instance<Object> lookup) {
-        if (!hasText(beanName)) {
+        T hook = resolveHook(beanName, expectedRawType, hookLabel, expectedSignature, lookup);
+        if (hook != null) {
+            setter.accept(hook);
+        }
+    }
+
+    private static <T> T resolveHook(
+            String beanName,
+            Class<? super T> expectedRawType,
+            String hookLabel,
+            String expectedSignature,
+            Instance<Object> lookup) {
+        return CdiLookupHelper.resolveNamed(lookup, beanName, expectedRawType, hookLabel, expectedSignature, LOGGER);
+    }
+
+    /**
+     * Sets the supplier of the memory id of the invocations whose method has no {@code @MemoryId} parameter. Only the
+     * {@link AbstractServiceBuilder} behind the builder interfaces of the composed agents takes it.
+     */
+    private static void applyDefaultMemoryIdSupplier(
+            Object builder, String defaultMemoryIdSupplierName, Instance<Object> lookup) {
+        Supplier<Object> supplier = resolveHook(
+                defaultMemoryIdSupplierName, Supplier.class, "defaultMemoryIdSupplierName", "Supplier<Object>", lookup);
+        if (supplier == null) {
             return;
         }
-        Object bean = CdiLookupHelper.resolveSingle(lookup, Object.class, beanName);
-        if (expectedRawType.isInstance(bean)) {
-            T raw = (T) bean;
-            setter.accept(raw);
-        } else if (bean != null) {
+        if (builder instanceof AbstractServiceBuilder<?, ?> serviceBuilder) {
+            serviceBuilder.defaultMemoryIdSupplier(supplier);
+        } else {
             LOGGER.log(
                     Level.WARNING,
-                    "{0} ''{1}'' resolved to a bean of type {2} which is not a {3}; ignoring",
-                    new Object[] {
-                        hookLabel,
-                        CdiLookupHelper.resolveExpression(beanName),
-                        bean.getClass().getName(),
-                        expectedSignature
-                    });
+                    "defaultMemoryIdSupplierName is ignored: the builder {0} does not take a default memory id supplier",
+                    builder.getClass().getName());
         }
+    }
+
+    private static void applyExecutor(Consumer<Executor> setter, String executorName, Instance<Object> lookup) {
+        applyHook(setter, executorName, Executor.class, "executorName", "Executor", lookup);
     }
 
     private static void applySummarizedContext(Consumer<String[]> setter, String[] rawSummarizedContext) {
@@ -1144,7 +1113,7 @@ public class CommonAgentCreator {
     // =========================================================================
 
     private record AgentComponents(
-            ToolProvider toolProvider,
+            AiServiceSettings settings,
             List<Object> tools,
             ToolErrorHandlers toolErrorHandlers,
             ChatMemory chatMemory,
@@ -1156,21 +1125,28 @@ public class CommonAgentCreator {
             ToolLoopSettings toolLoopSettings) {
 
         static AgentComponents resolve(RegisterSimpleAgent ann, Instance<Object> lookup, String interfaceName) {
-            ToolProvider toolProvider =
-                    CdiLookupHelper.resolveSingle(lookup, ToolProvider.class, ann.toolProviderName());
-            List<Object> tools = new java.util.ArrayList<>();
+            AiServiceSettings settings = AiServiceSettings.builder(lookup)
+                    .toolProviderName(ann.toolProviderName())
+                    .toolProviderNames(ann.toolProviderNames())
+                    .toolSearchStrategyName(ann.toolSearchStrategyName())
+                    .hallucinatedToolNameStrategyName(ann.hallucinatedToolNameStrategyName())
+                    .inputGuardrailsConfigName(ann.inputGuardrailsConfigName())
+                    .outputGuardrailsConfigName(ann.outputGuardrailsConfigName())
+                    .systemMessageTransformerName(ann.systemMessageTransformerName())
+                    .resolve();
+            List<Object> tools = new ArrayList<>();
             if (ann.tools().length > 0) {
                 tools.addAll(CdiLookupHelper.resolveToolInstances(ann.tools(), lookup));
             }
             if (ann.toolNames().length > 0) {
                 tools.addAll(CdiLookupHelper.resolveToolsByName(ann.toolNames(), lookup));
             }
-            if (toolProvider != null && !tools.isEmpty()) {
-                LOGGER.warning("Both toolProviderName and tools/toolNames[] are configured on "
+            if (!settings.toolProviders().isEmpty() && !tools.isEmpty()) {
+                LOGGER.warning("Both tool providers and tools/toolNames[] are configured on "
                         + interfaceName
                         + "; overlapping tool names will cause IllegalConfigurationException at runtime.");
             }
-            ToolErrorHandlers toolErrorHandlers = toolProvider != null || !tools.isEmpty()
+            ToolErrorHandlers toolErrorHandlers = !settings.toolProviders().isEmpty() || !tools.isEmpty()
                     ? ToolErrorHandlers.resolve(
                             lookup,
                             ann.toolArgumentsErrorHandlerName(),
@@ -1190,7 +1166,7 @@ public class CommonAgentCreator {
             List<OutputGuardrail> outputGuardrails = CdiLookupHelper.resolveOutputGuardrails(
                     lookup, ann.outputGuardrails(), ann.outputGuardrailNames(), interfaceName);
             return new AgentComponents(
-                    toolProvider,
+                    settings,
                     tools,
                     toolErrorHandlers,
                     chatMemory,
@@ -1208,9 +1184,7 @@ public class CommonAgentCreator {
         }
 
         void applyTo(AiServices<?> builder) {
-            if (toolProvider != null) {
-                builder.toolProvider(toolProvider);
-            }
+            settings.applyTo(builder);
             if (!tools.isEmpty()) {
                 builder.tools(tools);
             }
@@ -1235,17 +1209,17 @@ public class CommonAgentCreator {
             if (!outputGuardrails.isEmpty()) {
                 builder.outputGuardrails(outputGuardrails);
             }
-            toolLoopSettings.apply(
-                    builder::maxToolCallingRoundTrips,
-                    builder::executeToolsConcurrently,
-                    builder::executeToolsConcurrently);
+            toolLoopSettings.applyTo(builder);
         }
 
-        @SuppressWarnings("unchecked")
         void applyTo(AgentBuilder<?, ?> builder) {
-            if (toolProvider != null) {
-                builder.toolProvider(toolProvider);
-            }
+            settings.apply(
+                    builder::toolProviders,
+                    builder::toolSearchStrategy,
+                    builder::hallucinatedToolNameStrategy,
+                    builder::inputGuardrailsConfig,
+                    builder::outputGuardrailsConfig,
+                    builder::systemMessageTransformer);
             if (!tools.isEmpty()) {
                 builder.tools(tools.toArray(new Object[0]));
             }

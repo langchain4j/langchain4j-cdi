@@ -102,6 +102,64 @@ public final class CdiLookupHelper {
     }
 
     /**
+     * Resolves the bean named by an annotation attribute, looked up by name and checked against a raw type, so that a
+     * bean of a generic type such as {@code Function<AgenticScope, String>} is found. Logs a warning and returns
+     * {@code null} when the bean is missing or is not of that type.
+     *
+     * @param <T> the type of the bean
+     * @param lookup the CDI {@link Instance} used for bean resolution
+     * @param name the bean name, possibly an expression; blank means no bean, without a warning
+     * @param rawType the raw type the bean must implement
+     * @param attribute the name of the annotation attribute, for the log messages
+     * @param expectedType the full type the bean must have, for the log messages
+     * @return the bean, or {@code null}
+     */
+    public static <T> T resolveNamed(
+            Instance<Object> lookup, String name, Class<? super T> rawType, String attribute, String expectedType) {
+        return resolveNamed(lookup, name, rawType, attribute, expectedType, LOGGER);
+    }
+
+    /**
+     * Same as {@link #resolveNamed(Instance, String, Class, String, String)}, logging the warnings with the logger of
+     * the caller.
+     *
+     * @param <T> the type of the bean
+     * @param lookup the CDI {@link Instance} used for bean resolution
+     * @param name the bean name, possibly an expression; blank means no bean, without a warning
+     * @param rawType the raw type the bean must implement
+     * @param attribute the name of the annotation attribute, for the log messages
+     * @param expectedType the full type the bean must have, for the log messages
+     * @param logger the logger of the warnings
+     * @return the bean, or {@code null}
+     */
+    @SuppressWarnings("unchecked")
+    public static <T> T resolveNamed(
+            Instance<Object> lookup,
+            String name,
+            Class<? super T> rawType,
+            String attribute,
+            String expectedType,
+            Logger logger) {
+        String resolved = resolveExpression(name);
+        if (!hasText(resolved)) {
+            return null;
+        }
+        Object bean = resolveSingle(lookup, Object.class, resolved);
+        if (rawType.isInstance(bean)) {
+            return (T) bean;
+        }
+        if (bean == null) {
+            logger.log(Level.WARNING, "{0} ''{1}'' is not resolvable; ignoring", new Object[] {attribute, resolved});
+        } else {
+            logger.log(
+                    Level.WARNING,
+                    "{0} ''{1}'' resolved to a bean of type {2} which is not a {3}; ignoring",
+                    new Object[] {attribute, resolved, bean.getClass().getName(), expectedType});
+        }
+        return null;
+    }
+
+    /**
      * Resolve a named bean whose declared type is parameterized (for example {@code Predicate<AgenticScope>}). Some
      * containers do not match a raw type lookup against such a bean, so when the lookup by raw type fails the bean is
      * looked up by name only and checked against the raw type.

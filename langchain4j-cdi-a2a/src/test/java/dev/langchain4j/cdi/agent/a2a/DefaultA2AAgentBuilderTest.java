@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import dev.langchain4j.agentic.AgenticServices;
 import dev.langchain4j.agentic.internal.A2AClientBuilder;
+import dev.langchain4j.agentic.observability.A2AStreamingClientListener;
 import dev.langchain4j.agentic.observability.AgentListener;
 import dev.langchain4j.agentic.scope.AgenticScope;
 import dev.langchain4j.cdi.spi.RegisterA2AAgent;
@@ -166,6 +167,7 @@ class DefaultA2AAgentBuilderTest {
             resolutionTimeoutSeconds = 30,
             clientCustomizerName = "customizer",
             agentCardHeadersName = "cardHeaders",
+            streamingClientListenerName = "streamListener",
             activationConditionName = "needsRemote",
             activationConditionDescription = "the remote agent is needed")
     interface FullyConfiguredAgent {
@@ -203,6 +205,8 @@ class DefaultA2AAgentBuilderTest {
         bind(lookup, "customizer", customizer);
         bind(lookup, "cardHeaders", cardHeaders);
         bind(lookup, "needsRemote", needsRemote);
+        A2AStreamingClientListener<Object> streamListener = event -> null;
+        bind(lookup, "streamListener", streamListener);
         A2AClientBuilder<FullyConfiguredAgent> a2aBuilder = stubA2ABuilder(mock(FullyConfiguredAgent.class));
 
         try (MockedStatic<AgenticServices> agSvc = mockStatic(AgenticServices.class)) {
@@ -219,6 +223,7 @@ class DefaultA2AAgentBuilderTest {
             verify(a2aBuilder).resolutionTimeout(Duration.ofSeconds(30));
             verify(a2aBuilder).clientCustomizer(customizer);
             verify(a2aBuilder).agentCardHeaders(cardHeaders);
+            verify(a2aBuilder).streamingClientListener(streamListener);
             verify(a2aBuilder).activationCondition("the remote agent is needed", needsRemote);
         }
     }
@@ -244,6 +249,7 @@ class DefaultA2AAgentBuilderTest {
             verify(a2aBuilder, never()).resolutionTimeout(any());
             verify(a2aBuilder, never()).clientCustomizer(any());
             verify(a2aBuilder, never()).agentCardHeaders(any());
+            verify(a2aBuilder, never()).streamingClientListener(any());
             verify(a2aBuilder, never()).activationCondition(anyString(), any());
             verify(a2aBuilder).build();
         }

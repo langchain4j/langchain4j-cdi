@@ -125,6 +125,14 @@ public @interface RegisterSequenceAgent {
     boolean compensateOnError() default false;
 
     /**
+     * CDI bean name of a {@code Supplier<Object>} giving the memory id of an invocation whose method has no
+     * {@code @MemoryId} parameter. Supports expressions.
+     *
+     * @return the default memory id supplier bean name
+     */
+    String defaultMemoryIdSupplierName() default "";
+
+    /**
      * CDI bean name of a {@code Predicate<AgenticScope>} that controls whether this agent runs when it is invoked as a
      * sub-agent of an agentic system. Blank means no activation condition. Takes precedence over an
      * {@code @ActivationCondition} method of the interface or of a helper bean. Supports expressions.

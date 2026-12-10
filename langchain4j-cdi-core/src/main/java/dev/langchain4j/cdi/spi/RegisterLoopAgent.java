@@ -125,6 +125,14 @@ public @interface RegisterLoopAgent {
     boolean compensateOnError() default false;
 
     /**
+     * CDI bean name of a {@code Supplier<Object>} giving the memory id of an invocation whose method has no
+     * {@code @MemoryId} parameter. Supports expressions.
+     *
+     * @return the default memory id supplier bean name
+     */
+    String defaultMemoryIdSupplierName() default "";
+
+    /**
      * Maximum number of loop iterations.
      *
      * @return the maximum iteration count

@@ -131,6 +131,22 @@ public @interface RegisterParallelMapperAgent {
     boolean compensateOnError() default false;
 
     /**
+     * CDI bean name of a {@code Supplier<Object>} giving the memory id of an invocation whose method has no
+     * {@code @MemoryId} parameter. Supports expressions.
+     *
+     * @return the default memory id supplier bean name
+     */
+    String defaultMemoryIdSupplierName() default "";
+
+    /**
+     * CDI bean name of the {@link java.util.concurrent.Executor} that runs the sub-agents in parallel. Blank means the
+     * default executor of LangChain4j. Supports expressions.
+     *
+     * @return the executor bean name
+     */
+    String executorName() default "";
+
+    /**
      * Key in {@link dev.langchain4j.agentic.scope.AgenticScope} that holds the list of items to map over. Required.
      *
      * @return the items key

@@ -13,7 +13,6 @@ import dev.langchain4j.observability.api.listener.AiServiceResponseReceivedListe
 import dev.langchain4j.rag.RetrievalAugmentor;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.service.AiServices;
-import dev.langchain4j.service.tool.ToolProvider;
 import jakarta.enterprise.inject.Instance;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -65,8 +64,16 @@ public class CommonAIServiceCreator {
                 CdiLookupHelper.getInstance(lookup, ContentRetriever.class, annotation.contentRetrieverName());
         Instance<RetrievalAugmentor> retrievalAugmentor =
                 CdiLookupHelper.getInstance(lookup, RetrievalAugmentor.class, annotation.retrievalAugmentorName());
-        Instance<ToolProvider> toolProvider =
-                CdiLookupHelper.getInstance(lookup, ToolProvider.class, annotation.toolProviderName());
+        AiServiceSettings settings = AiServiceSettings.builder(lookup)
+                .toolProviderName(annotation.toolProviderName())
+                .toolProviderNames(annotation.toolProviderNames())
+                .toolSearchStrategyName(annotation.toolSearchStrategyName())
+                .hallucinatedToolNameStrategyName(annotation.hallucinatedToolNameStrategyName())
+                .inputGuardrailsConfigName(annotation.inputGuardrailsConfigName())
+                .outputGuardrailsConfigName(annotation.outputGuardrailsConfigName())
+                .systemMessageTransformerName(annotation.systemMessageTransformerName())
+                .resolve();
+        boolean hasToolProviders = !settings.toolProviders().isEmpty();
 
         AiServices<X> builder = AiServices.builder(interfaceClass);
         if (chatModelInstance != null && chatModelInstance.isResolvable()) {
@@ -86,21 +93,18 @@ public class CommonAIServiceCreator {
             LOGGER.fine("ContentRetriever " + contentRetriever.get());
             builder.contentRetriever(contentRetriever.get());
         }
-        if (toolProvider != null && toolProvider.isResolvable()) {
-            LOGGER.fine("ToolProvider " + toolProvider.get());
-            builder.toolProvider(toolProvider.get());
-        }
+        settings.applyTo(builder);
         if (annotation.tools().length > 0) {
             List<Object> tools = CdiLookupHelper.resolveToolInstances(annotation.tools(), lookup);
-            if (toolProvider != null && toolProvider.isResolvable()) {
-                LOGGER.warning("Both toolProviderName and tools[] are configured on "
+            if (hasToolProviders) {
+                LOGGER.warning("Both tool providers and tools[] are configured on "
                         + interfaceClass.getSimpleName()
                         + "; overlapping tool names will cause IllegalConfigurationException at runtime.");
             }
             LOGGER.fine("Tools " + tools);
             builder.tools(tools);
         }
-        if ((toolProvider != null && toolProvider.isResolvable()) || annotation.tools().length > 0) {
+        if (hasToolProviders || annotation.tools().length > 0) {
             ToolErrorHandlers toolErrorHandlers = ToolErrorHandlers.resolve(
                     lookup,
                     annotation.toolArgumentsErrorHandlerName(),
@@ -115,10 +119,7 @@ public class CommonAIServiceCreator {
                         annotation.executeToolsConcurrently(),
                         annotation.toolExecutorName(),
                         interfaceClass.getSimpleName())
-                .apply(
-                        builder::maxToolCallingRoundTrips,
-                        builder::executeToolsConcurrently,
-                        builder::executeToolsConcurrently);
+                .applyTo(builder);
         Instance<ChatMemory> chatMemory =
                 CdiLookupHelper.getInstance(lookup, ChatMemory.class, annotation.chatMemoryName());
         if (chatMemory != null && chatMemory.isResolvable()) {

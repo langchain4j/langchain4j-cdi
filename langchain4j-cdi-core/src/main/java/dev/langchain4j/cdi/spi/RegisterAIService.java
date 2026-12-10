@@ -100,6 +100,14 @@ public @interface RegisterAIService {
     String toolProviderName() default "";
 
     /**
+     * CDI bean names of more tool providers, added to the one named by {@link #toolProviderName()}. Unresolvable names
+     * are skipped with a warning. Supports expressions.
+     *
+     * @return the tool provider bean names
+     */
+    String[] toolProviderNames() default {};
+
+    /**
      * Name of a CDI {@link dev.langchain4j.service.tool.ToolArgumentsErrorHandler} bean, called when the LLM generates
      * invalid arguments for a tool. Blank installs the handler LangChain4j recommends, which sends the error to the LLM
      * so that it can retry. Only applies when the AI service has tools.
@@ -144,6 +152,24 @@ public @interface RegisterAIService {
     String toolExecutorName() default "";
 
     /**
+     * CDI bean name of the {@link dev.langchain4j.service.tool.search.ToolSearchStrategy} with which the LLM discovers
+     * the tools it needs, instead of receiving them all upfront. Blank means every tool is sent to the LLM. Supports
+     * expressions.
+     *
+     * @return the tool search strategy bean name
+     */
+    String toolSearchStrategyName() default "";
+
+    /**
+     * CDI bean name of a {@code Function<ToolExecutionRequest, ToolExecutionResultMessage>} called when the LLM asks
+     * for a tool that does not exist. Blank keeps the LangChain4j default, which throws an exception. Supports
+     * expressions.
+     *
+     * @return the hallucinated tool name strategy bean name
+     */
+    String hallucinatedToolNameStrategyName() default "";
+
+    /**
      * Input guardrail classes to validate messages before sending to the LLM. If a class is a CDI managed bean, the
      * bean instance is used; otherwise it is instantiated via its no-arg constructor. Mutually exclusive with
      * {@link #inputGuardrailNames()}: if both are specified, only the classes are used and the names are ignored.
@@ -178,6 +204,31 @@ public @interface RegisterAIService {
      * @return the output guardrail bean names
      */
     String[] outputGuardrailNames() default {};
+
+    /**
+     * CDI bean name of the {@link dev.langchain4j.guardrail.config.InputGuardrailsConfig} of the input guardrails.
+     * Supports expressions.
+     *
+     * @return the input guardrails configuration bean name
+     */
+    String inputGuardrailsConfigName() default "";
+
+    /**
+     * CDI bean name of the {@link dev.langchain4j.guardrail.config.OutputGuardrailsConfig} of the output guardrails,
+     * such as the maximum number of retries. Supports expressions.
+     *
+     * @return the output guardrails configuration bean name
+     */
+    String outputGuardrailsConfigName() default "";
+
+    /**
+     * CDI bean name of a transformer of the system message, applied before each call to the LLM: a
+     * {@code UnaryOperator<String>}, or a {@code BiFunction<String, InvocationContext, String>} to also read the
+     * invocation context. Supports expressions.
+     *
+     * @return the system message transformer bean name
+     */
+    String systemMessageTransformerName() default "";
 
     /**
      * Named CDI beans implementing {@link dev.langchain4j.observability.api.listener.AiServiceListener} to register on
