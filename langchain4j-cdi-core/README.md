@@ -41,6 +41,7 @@ Notes:
 - If `toolProviderName` is provided and resolvable, it is preferred. Otherwise, if the `tools` array is not empty, each class is instantiated via a no-args constructor and registered as a tool.
 
 - When the AI service has tools, `toolArgumentsErrorHandlerName` and `toolExecutionErrorHandlerName` name the `ToolArgumentsErrorHandler` and `ToolExecutionErrorHandler` beans to use. Left blank, the handlers LangChain4j recommends are installed (an `INFO` message says so): errors in the tool arguments are sent to the LLM, and a tool exception fails the invocation unless it implements `ToolErrorVisibleToLlm`.
+- `maxToolCallingRoundTrips` limits the LLM responses with tool calls in one invocation (`-1` keeps the LangChain4j default of 100). `executeToolsConcurrently` runs the tool calls of one response concurrently, and `toolExecutorName` names the `Executor` bean to run them on, which also enables concurrent execution.
 
 ## Create the AI Service proxy
 

@@ -161,6 +161,31 @@ public @interface RegisterSimpleAgent {
     String toolExecutionErrorHandlerName() default "";
 
     /**
+     * Maximum number of tool-calling round trips in one invocation of the agent: each LLM response containing one or
+     * more tool calls counts as one round trip. {@code -1} keeps the LangChain4j default (100).
+     *
+     * @return the maximum number of tool-calling round trips
+     */
+    int maxToolCallingRoundTrips() default -1;
+
+    /**
+     * Whether the tool calls of one LLM response are executed concurrently, on the default executor of LangChain4j
+     * unless {@link #toolExecutorName()} names one.
+     *
+     * @return {@code true} to execute the tools concurrently
+     */
+    boolean executeToolsConcurrently() default false;
+
+    /**
+     * CDI bean name of the {@link java.util.concurrent.Executor} that executes the tool calls concurrently. Setting it
+     * enables concurrent execution, as {@link #executeToolsConcurrently()} does. Blank means the default executor of
+     * LangChain4j. Supports expressions.
+     *
+     * @return the tool executor bean name
+     */
+    String toolExecutorName() default "";
+
+    /**
      * CDI bean name of the chat memory. Blank means no chat memory is wired.
      *
      * @return the chat memory bean name

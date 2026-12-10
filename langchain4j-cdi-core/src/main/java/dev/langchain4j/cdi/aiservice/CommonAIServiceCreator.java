@@ -109,6 +109,16 @@ public class CommonAIServiceCreator {
             builder.toolArgumentsErrorHandler(toolErrorHandlers.argumentsErrorHandler());
             builder.toolExecutionErrorHandler(toolErrorHandlers.executionErrorHandler());
         }
+        ToolLoopSettings.resolve(
+                        lookup,
+                        annotation.maxToolCallingRoundTrips(),
+                        annotation.executeToolsConcurrently(),
+                        annotation.toolExecutorName(),
+                        interfaceClass.getSimpleName())
+                .apply(
+                        builder::maxToolCallingRoundTrips,
+                        builder::executeToolsConcurrently,
+                        builder::executeToolsConcurrently);
         Instance<ChatMemory> chatMemory =
                 CdiLookupHelper.getInstance(lookup, ChatMemory.class, annotation.chatMemoryName());
         if (chatMemory != null && chatMemory.isResolvable()) {
