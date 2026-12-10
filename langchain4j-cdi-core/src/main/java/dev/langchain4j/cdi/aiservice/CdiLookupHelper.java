@@ -102,9 +102,11 @@ public final class CdiLookupHelper {
     }
 
     /**
-     * Resolves the bean named by an annotation attribute, looked up by name and checked against a raw type, so that a
-     * bean of a generic type such as {@code Function<AgenticScope, String>} is found. Logs a warning and returns
-     * {@code null} when the bean is missing or is not of that type.
+     * Resolves the bean named by an annotation attribute, as {@link #resolveByRawType} does: by type, then by name
+     * only, checked against the raw type, so that a bean of a generic type such as {@code Function<AgenticScope,
+     * String>} is found. {@code "#default"} selects the default bean of the raw type, which cannot be a bean of a
+     * parameterized type: such a bean must be named. Logs a warning and returns {@code null} when the bean is missing
+     * or is not of that type, or for {@code "#default"} when the raw type is {@code Object}.
      *
      * @param <T> the type of the bean
      * @param lookup the CDI {@link Instance} used for bean resolution
@@ -112,49 +114,42 @@ public final class CdiLookupHelper {
      * @param rawType the raw type the bean must implement
      * @param attribute the name of the annotation attribute, for the log messages
      * @param expectedType the full type the bean must have, for the log messages
-     * @return the bean, or {@code null}
-     */
-    public static <T> T resolveNamed(
-            Instance<Object> lookup, String name, Class<? super T> rawType, String attribute, String expectedType) {
-        return resolveNamed(lookup, name, rawType, attribute, expectedType, LOGGER);
-    }
-
-    /**
-     * Same as {@link #resolveNamed(Instance, String, Class, String, String)}, logging the warnings with the logger of
-     * the caller.
-     *
-     * @param <T> the type of the bean
-     * @param lookup the CDI {@link Instance} used for bean resolution
-     * @param name the bean name, possibly an expression; blank means no bean, without a warning
-     * @param rawType the raw type the bean must implement
-     * @param attribute the name of the annotation attribute, for the log messages
-     * @param expectedType the full type the bean must have, for the log messages
-     * @param logger the logger of the warnings
      * @return the bean, or {@code null}
      */
     @SuppressWarnings("unchecked")
     public static <T> T resolveNamed(
-            Instance<Object> lookup,
-            String name,
-            Class<? super T> rawType,
-            String attribute,
-            String expectedType,
-            Logger logger) {
+            Instance<Object> lookup, String name, Class<? super T> rawType, String attribute, String expectedType) {
         String resolved = resolveExpression(name);
         if (!hasText(resolved)) {
             return null;
         }
-        Object bean = resolveSingle(lookup, Object.class, resolved);
-        if (rawType.isInstance(bean)) {
+        boolean defaultBean = DEFAULT_BEAN_NAME.equals(resolved);
+        if (defaultBean && rawType == Object.class) {
+            LOGGER.log(Level.WARNING, "{0} does not support ''#default''; ignoring. Name the {1} bean", new Object[] {
+                attribute, expectedType
+            });
+            return null;
+        }
+        Object bean = lookupByRawType(lookup, resolved, rawType);
+        if (bean != null) {
             return (T) bean;
         }
-        if (bean == null) {
-            logger.log(Level.WARNING, "{0} ''{1}'' is not resolvable; ignoring", new Object[] {attribute, resolved});
+        if (defaultBean) {
+            LOGGER.log(
+                    Level.WARNING,
+                    "{0} is ''#default'' but there is no single default bean of type {1}; ignoring. A bean of a"
+                            + " parameterized type, such as {2}, must be named",
+                    new Object[] {attribute, rawType.getName(), expectedType});
+            return null;
+        }
+        Object other = resolveSingle(lookup, Object.class, resolved);
+        if (other == null) {
+            LOGGER.log(Level.WARNING, "{0} ''{1}'' is not resolvable; ignoring", new Object[] {attribute, resolved});
         } else {
-            logger.log(
+            LOGGER.log(
                     Level.WARNING,
                     "{0} ''{1}'' resolved to a bean of type {2} which is not a {3}; ignoring",
-                    new Object[] {attribute, resolved, bean.getClass().getName(), expectedType});
+                    new Object[] {attribute, resolved, other.getClass().getName(), expectedType});
         }
         return null;
     }
@@ -172,14 +167,24 @@ public final class CdiLookupHelper {
      */
     public static <X> X resolveByRawType(Instance<Object> lookup, String name, Class<X> rawType) {
         String resolved = resolveExpression(name);
-        if (!hasText(resolved)) {
+        return hasText(resolved) ? lookupByRawType(lookup, resolved, rawType) : null;
+    }
+
+    /**
+     * Looks up a bean by type, so that {@code "#default"} selects the default bean, then by name only, checked against
+     * the raw type, for the containers that do not match a raw type lookup against a bean of a parameterized type.
+     */
+    private static <X> X lookupByRawType(Instance<Object> lookup, String resolvedName, Class<X> rawType) {
+        Instance<X> typed = DEFAULT_BEAN_NAME.equals(resolvedName)
+                ? lookup.select(rawType)
+                : lookup.select(rawType, NamedLiteral.of(resolvedName));
+        if (typed != null && typed.isResolvable()) {
+            return typed.get();
+        }
+        if (DEFAULT_BEAN_NAME.equals(resolvedName)) {
             return null;
         }
-        X bean = resolveSingle(lookup, rawType, resolved);
-        if (bean != null) {
-            return bean;
-        }
-        Instance<Object> named = lookup.select(Object.class, NamedLiteral.of(resolved));
+        Instance<Object> named = lookup.select(Object.class, NamedLiteral.of(resolvedName));
         if (named != null && named.isResolvable()) {
             Object candidate = named.get();
             if (rawType.isInstance(candidate)) {

@@ -1777,7 +1777,7 @@ class CommonAgentCreatorTest {
         when(wrongInstance.isResolvable()).thenReturn(true);
         when(wrongInstance.get()).thenReturn(wrongBean);
 
-        Logger logger = Logger.getLogger(CommonAgentCreator.class.getName());
+        Logger logger = Logger.getLogger(CdiLookupHelper.class.getName());
         List<LogRecord> records = new ArrayList<>();
         Handler handler = new Handler() {
             @Override

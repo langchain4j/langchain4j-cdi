@@ -128,7 +128,8 @@ public @interface RegisterAIService {
 
     /**
      * Maximum number of tool-calling round trips in one invocation of the AI service: each LLM response containing one
-     * or more tool calls counts as one round trip. {@code -1} keeps the LangChain4j default (100).
+     * or more tool calls counts as one round trip. {@code -1} keeps the LangChain4j default (100). Any other value must
+     * be positive, or the creation fails.
      *
      * @return the maximum number of tool-calling round trips
      */
@@ -145,7 +146,8 @@ public @interface RegisterAIService {
     /**
      * CDI bean name of the {@link java.util.concurrent.Executor} that executes the tool calls concurrently. Setting it
      * enables concurrent execution, as {@link #executeToolsConcurrently()} does. Blank means the default executor of
-     * LangChain4j. Supports expressions.
+     * LangChain4j. When the bean cannot be resolved, a warning is logged and {@link #executeToolsConcurrently()}
+     * applies. Supports expressions.
      *
      * @return the tool executor bean name
      */

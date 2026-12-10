@@ -133,12 +133,12 @@ attributes as `@RegisterAIService`:
 
 | Attribute | Description |
 |-----------|-------------|
-| `maxToolCallingRoundTrips` | Maximum number of LLM responses with tool calls in one invocation; `-1` keeps the LangChain4j default (100) |
+| `maxToolCallingRoundTrips` | Maximum number of LLM responses with tool calls in one invocation; `-1` keeps the LangChain4j default (100), any other value must be positive |
 | `executeToolsConcurrently` | Executes the tool calls of one LLM response concurrently, on the default executor of LangChain4j |
 | `toolExecutorName` | CDI bean name of the `Executor` that runs the tool calls; setting it also enables concurrent execution |
 
-When `toolExecutorName` names a bean that cannot be resolved, a warning is logged and the tools run concurrently on
-the default executor.
+When `toolExecutorName` names a bean that cannot be resolved, a warning is logged and `executeToolsConcurrently`
+applies as declared.
 
 It also takes these CDI bean names, which `@RegisterAIService` takes too, except `contextName`:
 
@@ -164,8 +164,9 @@ It also takes these CDI bean names, which `@RegisterAIService` takes too, except
 | `agentCardHeadersName` | CDI bean name of a `Supplier<Map<String, String>>` with the headers sent when fetching the agent card |
 | `streamingClientListenerName` | CDI bean name of an `A2AStreamingClientListener` called on each update event of a streaming response; it can stop consuming the stream early |
 
-Creation fails when `clientCustomizerName`, `agentCardHeadersName` or `streamingClientListenerName` names a bean that
-cannot be resolved.
+Unlike the beans named on the other agents, these must be resolvable, or the creation fails: the client customizer
+and the agent card headers set how the remote agent is reached, often with its authentication, so that ignoring them
+would only defer the failure to the first call. The streaming client listener follows the same rule.
 
 ## Other Options
 
@@ -178,7 +179,9 @@ cannot be resolved.
 | `requestGeneratorName` | Supervisor | CDI bean name of a `Function<AgenticScope, String>` generating the request sent to the supervisor |
 | `requestParametersName` | Decision | CDI bean name of the `DecisionRequestParameters` sent to the decision model |
 
-Except on A2A agents, a bean name that cannot be resolved is logged as a warning and ignored.
+Except on A2A agents, a bean name that cannot be resolved is logged as a warning and ignored. `"#default"` selects the
+default bean of the attribute's type; a bean of a parameterized type, such as `Function<AgenticScope, String>`, cannot
+be found that way and must be named.
 
 ## Helper Beans
 

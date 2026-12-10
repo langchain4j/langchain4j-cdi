@@ -12,6 +12,7 @@ import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -26,8 +27,12 @@ import dev.langchain4j.agentic.observability.AgentRequest;
 import dev.langchain4j.agentic.scope.AgenticScope;
 import dev.langchain4j.agentic.scope.AgenticScopeAccess;
 import dev.langchain4j.agentic.supervisor.SupervisorAgentService;
+import dev.langchain4j.agentic.supervisor.SupervisorAgentServiceImpl;
+import dev.langchain4j.agentic.workflow.ParallelMapperService;
+import dev.langchain4j.cdi.aiservice.CdiLookupHelper;
 import dev.langchain4j.cdi.spi.RegisterDecisionAgent;
 import dev.langchain4j.cdi.spi.RegisterParallelAgent;
+import dev.langchain4j.cdi.spi.RegisterParallelMapperAgent;
 import dev.langchain4j.cdi.spi.RegisterSequenceAgent;
 import dev.langchain4j.cdi.spi.RegisterSimpleAgent;
 import dev.langchain4j.cdi.spi.RegisterSupervisorAgent;
@@ -305,7 +310,8 @@ class AgentBuilderSettingsTest {
         Instance<Object> lookup = lookup();
         bindDefaultChatModel(lookup, AgentBuilderSettingsTest::userMessageOf);
 
-        List<LogRecord> records = captureLogs(() -> CommonAgentCreator.create(lookup, ContextAiService.class));
+        List<LogRecord> records =
+                captureLogs(CommonAgentCreator.class, () -> CommonAgentCreator.create(lookup, ContextAiService.class));
 
         assertTrue(records.stream()
                 .anyMatch(r -> r.getLevel() == Level.WARNING && r.getMessage().startsWith("contextName is ignored")));
@@ -478,6 +484,26 @@ class AgentBuilderSettingsTest {
     }
 
     @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
+    @RegisterParallelMapperAgent(
+            itemsKey = "items",
+            subAgentNames = {},
+            executorName = "mapperExecutor")
+    interface MappingFanout {
+
+        List<Object> map(@V("items") List<String> items);
+    }
+
+    @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
+    @RegisterSequenceAgent(
+            subAgentNames = {"counter"},
+            outputKey = "count",
+            activationConditionName = "notAPredicate")
+    public interface WronglyConditionedSequence {
+
+        int count(@V("count") int count);
+    }
+
+    @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
     @RegisterSupervisorAgent(
             subAgentNames = {},
             defaultMemoryIdSupplierName = "currentUser")
@@ -545,10 +571,12 @@ class AgentBuilderSettingsTest {
         Instance<Object> lookup = lookup();
         bind(lookup, "doubler", new Doubler());
 
-        List<LogRecord> records = captureLogs(() -> assertEquals(
-                4,
-                CommonAgentCreator.create(lookup, FanoutWithMissingExecutor.class)
-                        .run(2)));
+        List<LogRecord> records = captureLogs(
+                CdiLookupHelper.class,
+                () -> assertEquals(
+                        4,
+                        CommonAgentCreator.create(lookup, FanoutWithMissingExecutor.class)
+                                .run(2)));
 
         assertTrue(records.stream()
                 .anyMatch(r -> r.getLevel() == Level.WARNING
@@ -577,6 +605,64 @@ class AgentBuilderSettingsTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void supervisorAgent_setsTheDefaultMemoryIdSupplierOnItsBuilder() {
+        Instance<Object> lookup = lookup();
+        Supplier<Object> currentUser = () -> "user-1";
+        bind(lookup, "currentUser", currentUser);
+        // the real builder, an AbstractServiceBuilder, whose build() needs a chat model
+        SupervisorAgentServiceImpl<RememberingSupervisor> supervisorBuilder =
+                spy((SupervisorAgentServiceImpl<RememberingSupervisor>)
+                        AgenticServices.supervisorBuilder(RememberingSupervisor.class));
+        doReturn(mock(RememberingSupervisor.class)).when(supervisorBuilder).build();
+
+        try (MockedStatic<AgenticServices> services = mockStatic(AgenticServices.class, CALLS_REAL_METHODS)) {
+            services.when(() -> AgenticServices.supervisorBuilder(RememberingSupervisor.class))
+                    .thenReturn(supervisorBuilder);
+
+            CommonAgentCreator.create(lookup, RememberingSupervisor.class);
+
+            verify(supervisorBuilder).defaultMemoryIdSupplier(currentUser);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void parallelMapperAgent_passesItsExecutorToTheBuilder() {
+        Instance<Object> lookup = lookup();
+        Executor executor = Runnable::run;
+        bind(lookup, "mapperExecutor", executor);
+        ParallelMapperService<MappingFanout> mapperBuilder = mock(ParallelMapperService.class, RETURNS_SELF);
+        when(mapperBuilder.build()).thenReturn(mock(MappingFanout.class));
+
+        try (MockedStatic<AgenticServices> services = mockStatic(AgenticServices.class, CALLS_REAL_METHODS)) {
+            services.when(() -> AgenticServices.parallelMapperBuilder(MappingFanout.class))
+                    .thenReturn(mapperBuilder);
+
+            CommonAgentCreator.create(lookup, MappingFanout.class);
+
+            verify(mapperBuilder).executor(executor);
+        }
+    }
+
+    @Test
+    void activationCondition_ofTheWrongType_isLoggedWithItsType() {
+        Instance<Object> lookup = lookup();
+        bind(lookup, "counter", new Counter());
+        bind(lookup, "notAPredicate", "not a predicate");
+
+        List<LogRecord> records = captureLogs(
+                CdiLookupHelper.class, () -> CommonAgentCreator.create(lookup, WronglyConditionedSequence.class));
+
+        assertTrue(
+                records.stream()
+                        .anyMatch(r -> r.getLevel() == Level.WARNING
+                                && List.of(r.getParameters()).contains("activationConditionName")
+                                && List.of(r.getParameters()).contains(String.class.getName())),
+                records.toString());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void defaultMemoryIdSupplier_isLoggedAndIgnoredWhenTheBuilderCannotTakeIt() {
         Instance<Object> lookup = lookup();
         Supplier<Object> currentUser = () -> "user-1";
@@ -589,7 +675,8 @@ class AgentBuilderSettingsTest {
             services.when(() -> AgenticServices.supervisorBuilder(RememberingSupervisor.class))
                     .thenReturn(supervisorBuilder);
 
-            List<LogRecord> records = captureLogs(() -> CommonAgentCreator.create(lookup, RememberingSupervisor.class));
+            List<LogRecord> records = captureLogs(
+                    CommonAgentCreator.class, () -> CommonAgentCreator.create(lookup, RememberingSupervisor.class));
 
             assertTrue(records.stream()
                     .anyMatch(r -> r.getLevel() == Level.WARNING
@@ -659,8 +746,8 @@ class AgentBuilderSettingsTest {
         doReturn(TestLookupInstances.resolvable(model)).when(lookup).select(ChatModel.class);
     }
 
-    private static List<LogRecord> captureLogs(Runnable action) {
-        Logger logger = Logger.getLogger(CommonAgentCreator.class.getName());
+    private static List<LogRecord> captureLogs(Class<?> loggingClass, Runnable action) {
+        Logger logger = Logger.getLogger(loggingClass.getName());
         List<LogRecord> records = new CopyOnWriteArrayList<>();
         Handler handler = new Handler() {
             @Override

@@ -116,7 +116,9 @@ public @interface RegisterA2AAgent {
 
     /**
      * CDI bean name of a {@code Consumer} of the A2A client builder, to customize the client (for example its transport
-     * or authentication). Blank means no customizer. Supports expressions.
+     * or authentication). Blank means no customizer. Creation fails when the bean cannot be resolved: unlike the beans
+     * named on the other agents, it sets how the remote agent is reached, so that ignoring it would only defer the
+     * failure to the first call, or send that call without its authentication. Supports expressions.
      *
      * @return the client customizer bean name
      */
@@ -124,7 +126,8 @@ public @interface RegisterA2AAgent {
 
     /**
      * CDI bean name of a {@code Supplier<Map<String, String>>} providing the HTTP headers sent when fetching the agent
-     * card. Blank means no extra headers. Supports expressions.
+     * card. Blank means no extra headers. Creation fails when the bean cannot be resolved, for the same reason as
+     * {@link #clientCustomizerName()}. Supports expressions.
      *
      * @return the agent card headers bean name
      */
@@ -132,8 +135,8 @@ public @interface RegisterA2AAgent {
 
     /**
      * CDI bean name of an {@code A2AStreamingClientListener} called on each update event of a streaming A2A response;
-     * it can stop consuming the stream and return early. Creation fails when the bean cannot be resolved. Supports
-     * expressions.
+     * it can stop consuming the stream and return early. Creation fails when the bean cannot be resolved, as for the
+     * other beans named on an A2A agent. Supports expressions.
      *
      * @return the streaming client listener bean name
      */

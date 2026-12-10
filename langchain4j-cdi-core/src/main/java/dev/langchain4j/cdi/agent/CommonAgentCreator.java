@@ -2,6 +2,7 @@ package dev.langchain4j.cdi.agent;
 
 import static dev.langchain4j.cdi.aiservice.CdiLookupHelper.hasText;
 
+import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.agentic.Agent;
 import dev.langchain4j.agentic.Agent.NoTypedKey;
 import dev.langchain4j.agentic.AgenticServices;
@@ -52,8 +53,6 @@ import dev.langchain4j.agentic.workflow.impl.ParallelMapperServiceImpl;
 import dev.langchain4j.agentic.workflow.impl.SequentialAgentServiceImpl;
 import dev.langchain4j.cdi.aiservice.AiServiceSettings;
 import dev.langchain4j.cdi.aiservice.CdiLookupHelper;
-import dev.langchain4j.cdi.aiservice.ToolErrorHandlers;
-import dev.langchain4j.cdi.aiservice.ToolLoopSettings;
 import dev.langchain4j.cdi.spi.RegisterA2AAgent;
 import dev.langchain4j.cdi.spi.RegisterConditionalAgent;
 import dev.langchain4j.cdi.spi.RegisterDecisionAgent;
@@ -67,8 +66,12 @@ import dev.langchain4j.cdi.spi.RegisterRegistryAgent;
 import dev.langchain4j.cdi.spi.RegisterSequenceAgent;
 import dev.langchain4j.cdi.spi.RegisterSimpleAgent;
 import dev.langchain4j.cdi.spi.RegisterSupervisorAgent;
+import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.guardrail.InputGuardrail;
 import dev.langchain4j.guardrail.OutputGuardrail;
+import dev.langchain4j.guardrail.config.InputGuardrailsConfig;
+import dev.langchain4j.guardrail.config.OutputGuardrailsConfig;
+import dev.langchain4j.invocation.InvocationContext;
 import dev.langchain4j.memory.ChatMemory;
 import dev.langchain4j.memory.chat.ChatMemoryProvider;
 import dev.langchain4j.model.chat.ChatModel;
@@ -79,6 +82,10 @@ import dev.langchain4j.rag.RetrievalAugmentor;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.service.AiServices;
 import dev.langchain4j.service.decision.ThresholdProvider;
+import dev.langchain4j.service.tool.ToolArgumentsErrorHandler;
+import dev.langchain4j.service.tool.ToolExecutionErrorHandler;
+import dev.langchain4j.service.tool.ToolProvider;
+import dev.langchain4j.service.tool.search.ToolSearchStrategy;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.literal.NamedLiteral;
 import jakarta.enterprise.inject.spi.Bean;
@@ -100,6 +107,7 @@ import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -1055,19 +1063,10 @@ public class CommonAgentCreator {
             String hookLabel,
             String expectedSignature,
             Instance<Object> lookup) {
-        T hook = resolveHook(beanName, expectedRawType, hookLabel, expectedSignature, lookup);
+        T hook = CdiLookupHelper.resolveNamed(lookup, beanName, expectedRawType, hookLabel, expectedSignature);
         if (hook != null) {
             setter.accept(hook);
         }
-    }
-
-    private static <T> T resolveHook(
-            String beanName,
-            Class<? super T> expectedRawType,
-            String hookLabel,
-            String expectedSignature,
-            Instance<Object> lookup) {
-        return CdiLookupHelper.resolveNamed(lookup, beanName, expectedRawType, hookLabel, expectedSignature, LOGGER);
     }
 
     /**
@@ -1076,8 +1075,8 @@ public class CommonAgentCreator {
      */
     private static void applyDefaultMemoryIdSupplier(
             Object builder, String defaultMemoryIdSupplierName, Instance<Object> lookup) {
-        Supplier<Object> supplier = resolveHook(
-                defaultMemoryIdSupplierName, Supplier.class, "defaultMemoryIdSupplierName", "Supplier<Object>", lookup);
+        Supplier<Object> supplier = CdiLookupHelper.resolveNamed(
+                lookup, defaultMemoryIdSupplierName, Supplier.class, "defaultMemoryIdSupplierName", "Supplier<Object>");
         if (supplier == null) {
             return;
         }
@@ -1114,84 +1113,49 @@ public class CommonAgentCreator {
 
     private record AgentComponents(
             AiServiceSettings settings,
-            List<Object> tools,
-            ToolErrorHandlers toolErrorHandlers,
             ChatMemory chatMemory,
             ChatMemoryProvider chatMemoryProvider,
             RetrievalAugmentor retrievalAugmentor,
             ContentRetriever contentRetriever,
             List<InputGuardrail> inputGuardrails,
-            List<OutputGuardrail> outputGuardrails,
-            ToolLoopSettings toolLoopSettings) {
+            List<OutputGuardrail> outputGuardrails) {
 
         static AgentComponents resolve(RegisterSimpleAgent ann, Instance<Object> lookup, String interfaceName) {
-            AiServiceSettings settings = AiServiceSettings.builder(lookup)
+            List<Object> tools = new ArrayList<>(CdiLookupHelper.resolveToolInstances(ann.tools(), lookup));
+            tools.addAll(CdiLookupHelper.resolveToolsByName(ann.toolNames(), lookup));
+            AiServiceSettings settings = AiServiceSettings.builder(lookup, interfaceName)
                     .toolProviderName(ann.toolProviderName())
                     .toolProviderNames(ann.toolProviderNames())
+                    .tools(tools)
+                    .toolArgumentsErrorHandlerName(ann.toolArgumentsErrorHandlerName())
+                    .toolExecutionErrorHandlerName(ann.toolExecutionErrorHandlerName())
                     .toolSearchStrategyName(ann.toolSearchStrategyName())
                     .hallucinatedToolNameStrategyName(ann.hallucinatedToolNameStrategyName())
                     .inputGuardrailsConfigName(ann.inputGuardrailsConfigName())
                     .outputGuardrailsConfigName(ann.outputGuardrailsConfigName())
                     .systemMessageTransformerName(ann.systemMessageTransformerName())
+                    .maxToolCallingRoundTrips(ann.maxToolCallingRoundTrips())
+                    .executeToolsConcurrently(ann.executeToolsConcurrently())
+                    .toolExecutorName(ann.toolExecutorName())
                     .resolve();
-            List<Object> tools = new ArrayList<>();
-            if (ann.tools().length > 0) {
-                tools.addAll(CdiLookupHelper.resolveToolInstances(ann.tools(), lookup));
-            }
-            if (ann.toolNames().length > 0) {
-                tools.addAll(CdiLookupHelper.resolveToolsByName(ann.toolNames(), lookup));
-            }
-            if (!settings.toolProviders().isEmpty() && !tools.isEmpty()) {
-                LOGGER.warning("Both tool providers and tools/toolNames[] are configured on "
-                        + interfaceName
-                        + "; overlapping tool names will cause IllegalConfigurationException at runtime.");
-            }
-            ToolErrorHandlers toolErrorHandlers = !settings.toolProviders().isEmpty() || !tools.isEmpty()
-                    ? ToolErrorHandlers.resolve(
-                            lookup,
-                            ann.toolArgumentsErrorHandlerName(),
-                            ann.toolExecutionErrorHandlerName(),
-                            interfaceName)
-                    : null;
-            ChatMemory chatMemory = CdiLookupHelper.resolveSingle(lookup, ChatMemory.class, ann.chatMemoryName());
-            ChatMemoryProvider chatMemoryProvider =
-                    CdiLookupHelper.resolveSingle(lookup, ChatMemoryProvider.class, ann.chatMemoryProviderName());
             RetrievalAugmentor retrievalAugmentor =
                     CdiLookupHelper.resolveSingle(lookup, RetrievalAugmentor.class, ann.retrievalAugmentorName());
-            ContentRetriever contentRetriever = retrievalAugmentor == null
-                    ? CdiLookupHelper.resolveSingle(lookup, ContentRetriever.class, ann.contentRetrieverName())
-                    : null;
-            List<InputGuardrail> inputGuardrails = CdiLookupHelper.resolveInputGuardrails(
-                    lookup, ann.inputGuardrails(), ann.inputGuardrailNames(), interfaceName);
-            List<OutputGuardrail> outputGuardrails = CdiLookupHelper.resolveOutputGuardrails(
-                    lookup, ann.outputGuardrails(), ann.outputGuardrailNames(), interfaceName);
             return new AgentComponents(
                     settings,
-                    tools,
-                    toolErrorHandlers,
-                    chatMemory,
-                    chatMemoryProvider,
+                    CdiLookupHelper.resolveSingle(lookup, ChatMemory.class, ann.chatMemoryName()),
+                    CdiLookupHelper.resolveSingle(lookup, ChatMemoryProvider.class, ann.chatMemoryProviderName()),
                     retrievalAugmentor,
-                    contentRetriever,
-                    inputGuardrails,
-                    outputGuardrails,
-                    ToolLoopSettings.resolve(
-                            lookup,
-                            ann.maxToolCallingRoundTrips(),
-                            ann.executeToolsConcurrently(),
-                            ann.toolExecutorName(),
-                            interfaceName));
+                    retrievalAugmentor == null
+                            ? CdiLookupHelper.resolveSingle(lookup, ContentRetriever.class, ann.contentRetrieverName())
+                            : null,
+                    CdiLookupHelper.resolveInputGuardrails(
+                            lookup, ann.inputGuardrails(), ann.inputGuardrailNames(), interfaceName),
+                    CdiLookupHelper.resolveOutputGuardrails(
+                            lookup, ann.outputGuardrails(), ann.outputGuardrailNames(), interfaceName));
         }
 
         void applyTo(AiServices<?> builder) {
             settings.applyTo(builder);
-            if (!tools.isEmpty()) {
-                builder.tools(tools);
-            }
-            if (toolErrorHandlers != null) {
-                builder.toolArgumentsErrorHandler(toolErrorHandlers.argumentsErrorHandler());
-                builder.toolExecutionErrorHandler(toolErrorHandlers.executionErrorHandler());
-            }
             if (chatMemory != null) {
                 builder.chatMemory(chatMemory);
             }
@@ -1209,24 +1173,10 @@ public class CommonAgentCreator {
             if (!outputGuardrails.isEmpty()) {
                 builder.outputGuardrails(outputGuardrails);
             }
-            toolLoopSettings.applyTo(builder);
         }
 
         void applyTo(AgentBuilder<?, ?> builder) {
-            settings.apply(
-                    builder::toolProviders,
-                    builder::toolSearchStrategy,
-                    builder::hallucinatedToolNameStrategy,
-                    builder::inputGuardrailsConfig,
-                    builder::outputGuardrailsConfig,
-                    builder::systemMessageTransformer);
-            if (!tools.isEmpty()) {
-                builder.tools(tools.toArray(new Object[0]));
-            }
-            if (toolErrorHandlers != null) {
-                builder.toolArgumentsErrorHandler(toolErrorHandlers.argumentsErrorHandler());
-                builder.toolExecutionErrorHandler(toolErrorHandlers.executionErrorHandler());
-            }
+            settings.applyTo(agentBuilderTarget(builder));
             if (chatMemory != null) {
                 builder.chatMemory(chatMemory);
             }
@@ -1244,10 +1194,72 @@ public class CommonAgentCreator {
             if (!outputGuardrails.isEmpty()) {
                 builder.outputGuardrails(outputGuardrails.toArray(OutputGuardrail[]::new));
             }
-            toolLoopSettings.apply(
-                    builder::maxToolCallingRoundTrips,
-                    builder::executeToolsConcurrently,
-                    builder::executeToolsConcurrently);
+        }
+
+        /** The methods of the agent builder of an {@code @Agent} method that {@link AiServiceSettings} sets. */
+        private static AiServiceSettings.Target agentBuilderTarget(AgentBuilder<?, ?> builder) {
+            return new AiServiceSettings.Target() {
+                @Override
+                public void toolProviders(List<ToolProvider> toolProviders) {
+                    builder.toolProviders(toolProviders);
+                }
+
+                @Override
+                public void tools(List<Object> tools) {
+                    builder.tools(tools.toArray());
+                }
+
+                @Override
+                public void toolArgumentsErrorHandler(ToolArgumentsErrorHandler handler) {
+                    builder.toolArgumentsErrorHandler(handler);
+                }
+
+                @Override
+                public void toolExecutionErrorHandler(ToolExecutionErrorHandler handler) {
+                    builder.toolExecutionErrorHandler(handler);
+                }
+
+                @Override
+                public void toolSearchStrategy(ToolSearchStrategy strategy) {
+                    builder.toolSearchStrategy(strategy);
+                }
+
+                @Override
+                public void hallucinatedToolNameStrategy(
+                        Function<ToolExecutionRequest, ToolExecutionResultMessage> strategy) {
+                    builder.hallucinatedToolNameStrategy(strategy);
+                }
+
+                @Override
+                public void inputGuardrailsConfig(InputGuardrailsConfig config) {
+                    builder.inputGuardrailsConfig(config);
+                }
+
+                @Override
+                public void outputGuardrailsConfig(OutputGuardrailsConfig config) {
+                    builder.outputGuardrailsConfig(config);
+                }
+
+                @Override
+                public void systemMessageTransformer(BiFunction<String, InvocationContext, String> transformer) {
+                    builder.systemMessageTransformer(transformer);
+                }
+
+                @Override
+                public void maxToolCallingRoundTrips(int maxToolCallingRoundTrips) {
+                    builder.maxToolCallingRoundTrips(maxToolCallingRoundTrips);
+                }
+
+                @Override
+                public void executeToolsConcurrently() {
+                    builder.executeToolsConcurrently();
+                }
+
+                @Override
+                public void executeToolsConcurrently(Executor executor) {
+                    builder.executeToolsConcurrently(executor);
+                }
+            };
         }
     }
 
@@ -1347,9 +1359,9 @@ public class CommonAgentCreator {
         if (!hasText(name)) {
             return null;
         }
-        Predicate<AgenticScope> condition = CdiLookupHelper.resolveByRawType(lookup, name, Predicate.class);
+        Predicate<AgenticScope> condition = CdiLookupHelper.resolveNamed(
+                lookup, name, Predicate.class, "activationConditionName", "Predicate<AgenticScope>");
         if (condition == null) {
-            LOGGER.log(Level.WARNING, "Activation condition ''{0}'' is not resolvable as Predicate, skipping", name);
             return null;
         }
         String description = CdiLookupHelper.resolveExpression(rawActivationConditionDescription);
