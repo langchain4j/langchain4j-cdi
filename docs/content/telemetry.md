@@ -28,6 +28,41 @@ The telemetry module automatically tracks:
 - **Success/failure rates**
 - **GenAI exception semantics** following OpenTelemetry Semantic Conventions
 
+## Agent Spans
+
+`SpanAgentListener` is an `AgentListener` bean that traces agents. Set it on an agent with `agentListenerName`:
+`"#default"` selects it when it is the only `AgentListener` bean of the application.
+
+```java
+@RegisterSupervisorAgent(
+    subAgentNames = {"booking", "billing"},
+    agentListenerName = "#default"
+)
+public interface SupportSupervisor {
+    String handle(@V("request") String request);
+}
+```
+
+| Span | When | Main attributes |
+|------|------|-----------------|
+| `invoke_agent <agent name>` | After each agent invocation, or when it fails | `gen_ai.agent.name`, `gen_ai.agent.id`, `gen_ai.conversation.id`, the request and response attributes of the chat model |
+| `plan <agent name>` | Each time the planner of an agentic pattern calls a model itself, like a supervisor choosing the next agent | The same agent attributes, `gen_ai.response.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`; for a chat model also `gen_ai.response.id` and `gen_ai.response.finish_reasons` |
+
+A `plan` span covers the chat or decision model that the planner calls, not the models of its sub-agents, which are
+traced by their own `invoke_agent` spans. It requires LangChain4j 1.25.0 or later.
+
+Two things to know when reading these spans:
+
+- **They have no meaningful duration.** LangChain4j notifies the listener once the agent has answered, or once the
+  model has answered the planner, so an `invoke_agent` or `plan` span starts and ends at that moment. Use it for what
+  happened and for the token usage, not for timing. The `chat` and `decision` spans of the model listeners measure
+  the duration of the model calls.
+- **A model call of a planner can appear twice.** When the chat or decision model that the planner calls also has
+  the span listener of this module (`GenAISpanChatModelListener` or `GenAISpanDecisionModelListener`), the same call
+  is traced as a `chat` or `decision` span, with its duration and request attributes, and as a `plan` span, with the
+  agent it was made for. Count the tokens from one of the two operations only, for example by filtering on
+  `gen_ai.operation.name`.
+
 ## Semantic Conventions
 
 The telemetry follows the [OpenTelemetry Semantic Conventions for GenAI](https://github.com/open-telemetry/semantic-conventions-genai):
