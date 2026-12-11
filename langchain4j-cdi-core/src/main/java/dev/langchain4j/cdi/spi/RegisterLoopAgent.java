@@ -82,7 +82,9 @@ public @interface RegisterLoopAgent {
      * CDI bean names of the helper objects of this agent: beans whose instance methods carry the LangChain4j
      * declarative helper annotations (for example {@code @Output}, {@code @ErrorHandler} or
      * {@code @AgentListenerSupplier}) and configure this agent, like the static methods of the agent interface do. A
-     * helper method cannot be private or final. Supports expressions.
+     * helper method cannot be private or final. An annotation can have a single helper, unless it can be repeated like
+     * {@code @ActivationCondition}: the same annotation on a method of two helper beans, or on a method of a helper
+     * bean and a static method of the agent interface, makes the creation of the agent fail. Supports expressions.
      *
      * @return the helper bean names
      */

@@ -11,14 +11,23 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import dev.langchain4j.agentic.Agent;
+import dev.langchain4j.agentic.AgenticServices;
+import dev.langchain4j.agentic.UntypedAgent;
 import dev.langchain4j.agentic.declarative.BeforeCall;
 import dev.langchain4j.agentic.declarative.ChatModelSupplier;
 import dev.langchain4j.agentic.declarative.DecisionModelSupplier;
 import dev.langchain4j.agentic.declarative.ExitCondition;
 import dev.langchain4j.agentic.declarative.Output;
 import dev.langchain4j.agentic.declarative.PlannerSupplier;
+import dev.langchain4j.agentic.planner.AgenticSystemConfigurationException;
 import dev.langchain4j.agentic.planner.Planner;
 import dev.langchain4j.agentic.scope.AgenticScope;
+import dev.langchain4j.agentic.workflow.ConditionalAgentService;
+import dev.langchain4j.agentic.workflow.LoopAgentService;
+import dev.langchain4j.agentic.workflow.ParallelAgentService;
+import dev.langchain4j.agentic.workflow.SequentialAgentService;
+import dev.langchain4j.agentic.workflow.WorkflowAgentsBuilder;
+import dev.langchain4j.agentic.workflow.impl.WorkflowAgentsBuilderImpl;
 import dev.langchain4j.cdi.spi.RegisterDecisionAgent;
 import dev.langchain4j.cdi.spi.RegisterLoopAgent;
 import dev.langchain4j.cdi.spi.RegisterPlannerAgent;
@@ -133,6 +142,70 @@ class AgentHelperObjectsTest {
     @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
     @RegisterSequenceAgent(
             subAgentNames = {"counter"},
+            helperNames = {"sequenceHelpers"})
+    interface SequenceWithStaticOutput {
+
+        String count(@V("count") int count);
+
+        @Output
+        static String output(@V("count") int count) {
+            return "static count=" + count;
+        }
+    }
+
+    /** Delegates to the default workflow builders, recording the agent types it creates a builder for. */
+    static class RecordingWorkflowAgentsBuilder implements WorkflowAgentsBuilder {
+
+        final List<Class<?>> agentTypes = new ArrayList<>();
+
+        @Override
+        public SequentialAgentService<UntypedAgent> sequenceBuilder() {
+            return WorkflowAgentsBuilderImpl.INSTANCE.sequenceBuilder();
+        }
+
+        @Override
+        public <T> SequentialAgentService<T> sequenceBuilder(Class<T> agentServiceClass) {
+            agentTypes.add(agentServiceClass);
+            return WorkflowAgentsBuilderImpl.INSTANCE.sequenceBuilder(agentServiceClass);
+        }
+
+        @Override
+        public ParallelAgentService<UntypedAgent> parallelBuilder() {
+            return WorkflowAgentsBuilderImpl.INSTANCE.parallelBuilder();
+        }
+
+        @Override
+        public <T> ParallelAgentService<T> parallelBuilder(Class<T> agentServiceClass) {
+            agentTypes.add(agentServiceClass);
+            return WorkflowAgentsBuilderImpl.INSTANCE.parallelBuilder(agentServiceClass);
+        }
+
+        @Override
+        public LoopAgentService<UntypedAgent> loopBuilder() {
+            return WorkflowAgentsBuilderImpl.INSTANCE.loopBuilder();
+        }
+
+        @Override
+        public <T> LoopAgentService<T> loopBuilder(Class<T> agentServiceClass) {
+            agentTypes.add(agentServiceClass);
+            return WorkflowAgentsBuilderImpl.INSTANCE.loopBuilder(agentServiceClass);
+        }
+
+        @Override
+        public ConditionalAgentService<UntypedAgent> conditionalBuilder() {
+            return WorkflowAgentsBuilderImpl.INSTANCE.conditionalBuilder();
+        }
+
+        @Override
+        public <T> ConditionalAgentService<T> conditionalBuilder(Class<T> agentServiceClass) {
+            agentTypes.add(agentServiceClass);
+            return WorkflowAgentsBuilderImpl.INSTANCE.conditionalBuilder(agentServiceClass);
+        }
+    }
+
+    @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
+    @RegisterSequenceAgent(
+            subAgentNames = {"counter"},
             helperNames = {"missingHelpers"})
     interface SequenceWithMissingHelper {
 
@@ -205,6 +278,37 @@ class AgentHelperObjectsTest {
         CountingSequence sequence = CommonAgentCreator.create(lookup, CountingSequence.class);
 
         assertEquals("count=11", sequence.count(0));
+    }
+
+    @Test
+    void workflowAgentWithHelpers_isBuiltByRegisteredWorkflowAgentsBuilder() {
+        Instance<Object> lookup = lookup();
+        bind(lookup, "counter", new Counter());
+        bind(lookup, "sequenceHelpers", new SequenceHelpers());
+        bind(lookup, "loopHelpers", new LoopHelpers());
+        RecordingWorkflowAgentsBuilder recorder = new RecordingWorkflowAgentsBuilder();
+        AgenticServices.setWorkflowAgentsBuilder(recorder);
+        try {
+            CountingSequence sequence = CommonAgentCreator.create(lookup, CountingSequence.class);
+            CountingLoop loop = CommonAgentCreator.create(lookup, CountingLoop.class);
+
+            assertEquals(List.of(CountingSequence.class, CountingLoop.class), recorder.agentTypes);
+            assertEquals("count=11", sequence.count(0));
+            assertEquals("stopped at 3", loop.count(0));
+        } finally {
+            AgenticServices.setWorkflowAgentsBuilder(WorkflowAgentsBuilderImpl.INSTANCE);
+        }
+    }
+
+    @Test
+    void helperBeanAndStaticInterfaceMethodWithSameAnnotation_failCreation() {
+        Instance<Object> lookup = lookup();
+        bind(lookup, "counter", new Counter());
+        bind(lookup, "sequenceHelpers", new SequenceHelpers());
+
+        assertThrows(
+                AgenticSystemConfigurationException.class,
+                () -> CommonAgentCreator.create(lookup, SequenceWithStaticOutput.class));
     }
 
     @Test
