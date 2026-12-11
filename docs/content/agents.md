@@ -235,7 +235,10 @@ Rules:
 - The beans are looked up once, when the agent is created, and shared by all its invocations. Use a normal scope
   such as `@ApplicationScoped`, or make the bean thread-safe.
 - An agent has one helper per annotation: declaring the same annotation on a static method of the interface and on a
-  helper bean, or on two helper beans, fails at creation.
+  helper bean, or on two helper beans, fails at creation with an `AgenticSystemConfigurationException`. Only an
+  annotation that can be repeated, such as `@ActivationCondition`, can have several helpers.
+- The agent is built by the `WorkflowAgentsBuilder` registered with LangChain4j, if any, also when it has helper
+  beans: the builders it returns must extend `AbstractServiceBuilder` to take them.
 - Do not configure the same hook both with a helper method and with a `*Name` attribute.
 - `helperNames` is not available on A2A, MCP client and human-in-the-loop agents, and is ignored with a warning on a
   simple agent whose entry method is not annotated with `@Agent`.
