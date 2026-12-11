@@ -3,9 +3,9 @@
 </p>
 
 <p align="center">
-  <a href="http://www.apache.org/licenses/LICENSE-2.0"><img src="https://img.shields.io/github/license/smallrye/smallrye-llm.svg" alt="License"/></a>
+  <a href="https://github.com/langchain4j/langchain4j-cdi/blob/main/LICENSE"><img src="https://img.shields.io/github/license/langchain4j/langchain4j-cdi.svg" alt="License"/></a>
   <a href="https://central.sonatype.com/search?q=dev.langchain4j.cdi%3Alangchain4j-cdi-parent"><img src="https://img.shields.io/maven-central/v/dev.langchain4j.cdi/langchain4j-cdi-parent?color=green" alt="Maven"/></a>
-  <a href="https://github.com/langchain4j/langchain4j/actions/workflows/main.yaml"><img src="https://img.shields.io/github/actions/workflow/status/langchain4j/langchain4j-cdi/main.yaml?branch=main&style=for-the-badge&label=CI%20BUILD&logo=github" alt="Build Status"/></a>
+  <a href="https://github.com/langchain4j/langchain4j-cdi/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/langchain4j/langchain4j-cdi/build.yml?branch=main&style=for-the-badge&label=CI%20BUILD&logo=github" alt="Build Status"/></a>
   <a href="https://discord.gg/JzTFvyjG6R"><img src="https://img.shields.io/discord/1156626270772269217?logoColor=violet" alt="Discord"/></a>
 </p>
 
