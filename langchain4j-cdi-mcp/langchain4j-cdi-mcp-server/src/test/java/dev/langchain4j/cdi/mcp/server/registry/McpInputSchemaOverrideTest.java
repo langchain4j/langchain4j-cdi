@@ -53,13 +53,13 @@ class McpInputSchemaOverrideTest {
     }
 
     @Test
-    void rejectsCombinationWithMcpHeader() throws Exception {
+    void rejectsCombinationWithMcpParamHeader() throws Exception {
         Method m = method("overrideWithHeader", String.class);
 
         assertThatThrownBy(() -> McpToolDescriptor.fromMethod(SchemaOverrideTool.class, m))
                 .isInstanceOf(McpInputSchemaDefinitionException.class)
                 .hasMessageContaining("override_with_header")
-                .hasMessageContaining("McpHeader");
+                .hasMessageContaining("McpParamHeader");
     }
 
     @Test

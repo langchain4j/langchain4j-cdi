@@ -53,7 +53,7 @@ Notes:
   `jakarta.json.bind`, etc.
 - The upstream LangChain4j and MCP-Java jars are not modular yet; on a plain module path they resolve as automatic
   modules (`langchain4j`, `langchain4j.core`, `langchain4j.agentic`, `langchain4j.http.client`,
-  `mcp.server.api`). For a **jlink** image they must be patched — see below.
+  `org.mcpjava.server`). For a **jlink** image they must be patched — see below.
 
 ## Breaking change (SPI package move)
 
@@ -142,11 +142,11 @@ redistribution grant) rather than loosening the gate.
 ### 2. Patch non-modular third-party jars (ModiTect)
 
 `moditect-maven-plugin` generates a `module-info` (requires/exports derived by `jdeps`) for the jars in the closure
-that ship neither a `module-info` nor an `Automatic-Module-Name`, writing the modularized copies to
+that lack a `module-info`, writing the modularized copies to
 `langchain4j-cdi-jlink/target/modules/`. The seeded list covers the LangChain4j and MCP-Java jars and assigns the
 same module names the first-party descriptors already `require`, so those names become stable/explicit:
 
-`langchain4j`, `langchain4j.core`, `langchain4j.http.client`, `langchain4j.agentic`, `mcp.server.api`.
+`langchain4j`, `langchain4j.core`, `langchain4j.http.client`, `langchain4j.agentic`, `org.mcpjava.server`.
 
 ### 3. Module-graph verification
 

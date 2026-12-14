@@ -1,12 +1,12 @@
 package dev.langchain4j.cdi.mcp.server.schema;
 
 import dev.langchain4j.cdi.mcp.server.api.McpFrameworkTypes;
-import dev.langchain4j.cdi.mcp.server.api.McpHeader;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.mcpjava.server.tools.McpParamHeader;
 
 /**
  * Collects the SEP-2243 {@code x-mcp-header} designations a tool method declares, so that the request half of the SEP
@@ -35,7 +35,7 @@ public final class McpHeaderDesignations {
         }
         Map<String, String> designations = new LinkedHashMap<>();
         for (Parameter param : method.getParameters()) {
-            McpHeader designation = param.getAnnotation(McpHeader.class);
+            McpParamHeader designation = param.getAnnotation(McpParamHeader.class);
             if (designation == null || McpFrameworkTypes.isFrameworkType(param.getType())) {
                 continue;
             }

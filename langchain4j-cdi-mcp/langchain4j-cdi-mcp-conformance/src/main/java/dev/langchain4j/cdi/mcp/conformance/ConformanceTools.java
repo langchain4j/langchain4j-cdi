@@ -2,7 +2,6 @@ package dev.langchain4j.cdi.mcp.conformance;
 
 import dev.langchain4j.cdi.mcp.server.api.Elicitation;
 import dev.langchain4j.cdi.mcp.server.api.ElicitationResponse;
-import dev.langchain4j.cdi.mcp.server.api.McpHeader;
 import dev.langchain4j.cdi.mcp.server.api.McpInputSchema;
 import dev.langchain4j.cdi.mcp.server.api.McpLog;
 import dev.langchain4j.cdi.mcp.server.api.Sampling;
@@ -18,6 +17,7 @@ import org.mcpjava.server.content.ImageContent;
 import org.mcpjava.server.content.TextContent;
 import org.mcpjava.server.progress.Progress;
 import org.mcpjava.server.progress.ProgressTracker;
+import org.mcpjava.server.tools.McpParamHeader;
 import org.mcpjava.server.tools.Tool;
 import org.mcpjava.server.tools.ToolArg;
 import org.mcpjava.server.tools.ToolResponse;
@@ -123,13 +123,13 @@ public class ConformanceTools {
             description = "Tests SEP-2243 x-mcp-header argument designations on a tool definition")
     public ToolResponse testCustomHeaderTool(
             @ToolArg(name = "tenantId", description = "Tenant identifier, mirrored into Mcp-Param-Tenant-Id")
-                    @McpHeader("Tenant-Id")
+                    @McpParamHeader("Tenant-Id")
                     String tenantId,
             @ToolArg(name = "attempt", description = "Attempt number, mirrored into Mcp-Param-Attempt")
-                    @McpHeader("Attempt")
+                    @McpParamHeader("Attempt")
                     int attempt,
             @ToolArg(name = "verbose", description = "Verbosity flag, mirrored into Mcp-Param-Verbose")
-                    @McpHeader("Verbose")
+                    @McpParamHeader("Verbose")
                     boolean verbose) {
         return ToolResponse.ofText("tenantId=" + tenantId + ", attempt=" + attempt + ", verbose=" + verbose);
     }

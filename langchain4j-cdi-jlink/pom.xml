@@ -178,9 +178,8 @@
             <!--
                 (2) PATCH NON-MODULAR THIRD-PARTY JARS. ModiTect generates a module-info (requires/exports derived by
                 jdeps) for each jar below and writes the modularized copy to target/modules. These are the jars in the
-                module-path-friendly closure that ship neither a module-info nor an Automatic-Module-Name, so their
-                automatic-module name would otherwise be an unstable, file-name-derived one. The chosen names match the
-                'requires' already declared by the first-party module descriptors.
+                module-path-friendly closure that lack an explicit module-info. The chosen names match the 'requires'
+                already declared by the first-party module descriptors.
 
                 To extend to a full jlink image, add every remaining automatic-module jar of your closure here as well
                 (jlink cannot link automatic modules). List the closure with a jdeps 'list-deps' run over the
@@ -252,7 +251,7 @@
                                         <version>${org.mcpjava.version}</version>
                                     </artifact>
                                     <moduleInfo>
-                                        <name>mcp.server.api</name>
+                                        <name>org.mcpjava.server</name>
                                     </moduleInfo>
                                 </module>
                             </modules>

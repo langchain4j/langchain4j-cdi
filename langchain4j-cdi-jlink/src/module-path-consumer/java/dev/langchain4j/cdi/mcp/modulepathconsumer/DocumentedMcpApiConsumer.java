@@ -18,6 +18,7 @@ import jakarta.inject.Named;
 import java.util.List;
 import org.mcpjava.server.Cancellation;
 import org.mcpjava.server.progress.Progress;
+import org.mcpjava.server.tools.McpParamHeader;
 import org.mcpjava.server.tools.Tool;
 import org.mcpjava.server.tools.ToolArg;
 
@@ -28,6 +29,7 @@ import org.mcpjava.server.tools.ToolArg;
  * <ul>
  *   <li>the "Framework Types" table — {@code McpLog}, {@code Progress}, {@code Cancellation}, {@code McpConnection},
  *       {@code Roots}, {@code Sampling}, {@code Elicitation} as {@code @Tool} method parameters;
+ *   <li>the custom header designation ({@code McpParamHeader}) on a tool argument;
  *   <li>the types those framework interfaces return or accept in their own signatures ({@code McpRoot},
  *       {@code McpSamplingMessage}, {@code SamplingResponse}, {@code ElicitationResponse});
  *   <li>the MRTR server-chosen input keys (SEP-2322): {@code ElicitationRequest.Builder.setKey},
@@ -58,7 +60,7 @@ public class DocumentedMcpApiConsumer {
     /** Uses every framework type the README lists as injectable into a tool method. */
     @Tool(description = "Exercises the documented MCP framework types")
     public String documentedFrameworkTypes(
-            @ToolArg(description = "Anything") String input,
+            @ToolArg(description = "Anything") @McpParamHeader("Input") String input,
             McpLog log,
             Progress progress,
             Cancellation cancellation,

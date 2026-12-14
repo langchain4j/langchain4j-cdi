@@ -1,7 +1,7 @@
 package dev.langchain4j.cdi.mcp.server.fixtures;
 
-import dev.langchain4j.cdi.mcp.server.api.McpHeader;
 import dev.langchain4j.cdi.mcp.server.api.McpInputSchema;
+import org.mcpjava.server.tools.McpParamHeader;
 import org.mcpjava.server.tools.Tool;
 import org.mcpjava.server.tools.ToolArg;
 
@@ -31,9 +31,9 @@ public class SchemaOverrideTool {
         return name;
     }
 
-    @Tool(name = "override_with_header", description = "An override combined with @McpHeader on the same method")
+    @Tool(name = "override_with_header", description = "An override combined with @McpParamHeader on the same method")
     @McpInputSchema("{\"type\":\"object\",\"properties\":{\"token\":{\"type\":\"string\"}}}")
-    public String overrideWithHeader(@ToolArg(name = "token") @McpHeader("Token") String token) {
+    public String overrideWithHeader(@ToolArg(name = "token") @McpParamHeader("Token") String token) {
         return token;
     }
 }

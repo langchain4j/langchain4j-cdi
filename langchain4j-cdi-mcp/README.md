@@ -106,7 +106,7 @@ Pick the extension that matches your runtime:
 </dependency>
 ```
 
-> The `mcp-annotations` and `mcp-server-api` transitive dependencies are pulled in automatically.
+> The `langchain4j-cdi-mcp-server` dependency brings in `org.mcpjava:mcp-server-api`, which provides the annotations.
 
 ### 2. Write Your First Tool
 
@@ -224,12 +224,13 @@ Prompt arguments are strings on the wire (`GetPromptRequest.arguments` is a map 
 
 #### Custom headers (SEP-2243)
 
-MCP 2026-07-28 lets a tool declare, in its JSON Schema, that a client must mirror an argument's value into an HTTP request header on the Streamable HTTP transport. Annotate the parameter with `@McpHeader`:
+MCP 2026-07-28 lets a tool declare, in its JSON Schema, that a client must mirror an argument's value into an HTTP request header on the Streamable HTTP transport. Use `@McpParamHeader` from `org.mcpjava.server.tools` on the parameter.
 
 ```java
 @Tool(name = "fetch_report", description = "Fetch a tenant's report")
 public String fetchReport(
-        @ToolArg(name = "tenantId", description = "Tenant identifier") @McpHeader("Tenant-Id") String tenantId,
+        @ToolArg(name = "tenantId", description = "Tenant identifier")
+        @McpParamHeader("Tenant-Id") String tenantId,
         @ToolArg(name = "reportId", description = "Report identifier") String reportId) {
     // ...
 }
@@ -243,14 +244,14 @@ The 2026-07-28 `tools/list` then publishes the designation as the `x-mcp-header`
 
 The 2025-03-26 legacy era predates SEP-2243 and its output is unchanged — the keyword is omitted there.
 
-SEP-2243 puts four constraints on the value; all are checked when the tool is registered, and a violation **fails the deployment** with a message naming the tool, the parameter and the rule:
+The server checks the designation at tool registration. A violation **fails the deployment** with a message naming the tool, the parameter and the rule.
 
 | Rule | Rejected example |
 |---|---|
-| must not be empty | `@McpHeader("")` |
-| ASCII only, no space, no `:` | `@McpHeader("X Tenant")`, `@McpHeader("X:Tenant")` |
+| Non-empty value | `@McpParamHeader("")` |
+| Valid HTTP field name ([RFC 9110 §5.1](https://datatracker.ietf.org/doc/html/rfc9110#section-5.1)) | `@McpParamHeader("X Tenant")`, `@McpParamHeader("Region/Zone")` |
 | case-insensitively unique within one tool | two arguments designating `Tenant-Id` and `tenant-id` |
-| `integer`, `string` or `boolean` only — `number` is **not** permitted | `@McpHeader("X-Amount") double amount` |
+| `integer`, `string` or `boolean` only — `number` is **not** permitted | `@McpParamHeader("X-Amount") double amount` |
 
 Failing at deployment is deliberate: a client MUST *exclude* a tool whose designation is invalid from `tools/list`, so a malformed value produces no error anywhere — the tool simply vanishes from the client's catalogue.
 
@@ -273,7 +274,7 @@ Note that `Base64.getDecoder()` accepts an unpadded payload, so `=?base64?SGVsbG
 
 Do not designate sensitive arguments (passwords, API keys, tokens, PII): the value travels in a header, where intermediaries can read and log it.
 
-> `@McpHeader` is **provisional** and the only user-facing annotation this module defines outside `org.mcpjava`. `org.mcpjava:mcp-server-api` has no hook for the designation (`@ToolArg` exposes only `name`, `description`, `required`, `defaultValue`); the annotation is intended to migrate upstream if that project adopts SEP-2243.
+> Migrate existing tools by replacing `@McpHeader("...")` with `@McpParamHeader("...")`, updating the import, and recompiling.
 
 #### Title and annotations
 
@@ -318,13 +319,13 @@ Three rules are enforced **when the tool is registered**, failing the deployment
 |---|---|
 | the root must be a JSON object with `"type": "object"` | `@McpInputSchema("{\"type\":\"array\"}")` |
 | every property in a top-level `required` array must have a same-named, bindable Java parameter | `"required": ["missingParam"]` with no `missingParam` parameter |
-| must not be combined with `@McpHeader` on the same method | a parameter carrying both `@McpHeader` and a method carrying `@McpInputSchema` |
+| A method with `@McpInputSchema` must omit `@McpParamHeader` on its parameters | a method annotated with `@McpInputSchema` that has a parameter annotated with `@McpParamHeader` |
 
-The third rule is a deliberate design choice, not a limitation: SEP-2243 request validation reads header designations from the reflected `@McpHeader` annotations, independently of whatever the hand-written schema says. A schema a tool author forgets to keep in sync — or one written before a later `@McpHeader` addition — would validate `Mcp-Param-*` headers the client was never told to send, because the client only ever learns about a designation from the `x-mcp-header` keyword the *schema* carries. Rejecting the combination removes that entire class of drift.
+Clients learn which `Mcp-Param-*` headers to send from the schema’s `x-mcp-header` keywords. The server validates those headers using the tool method’s `@McpParamHeader` annotations. Rejecting the combination keeps a hand-written schema and the server’s validation from disagreeing.
 
 A tool that does not use `@McpInputSchema` keeps exactly the generated schema it always had, in both eras, byte for byte.
 
-> `@McpInputSchema` is **provisional**, following the `@McpHeader` precedent: `org.mcpjava:mcp-server-api` has no hook for a hand-written input schema at all, so the mechanism lives here and is intended to migrate to (or be superseded by) an upstream one, should `org.mcpjava` adopt a feature like it.
+> `@McpInputSchema` is **provisional**. LangChain4j CDI provides it until `org.mcpjava` adopts a schema override.
 
 ### Prompts
 
