@@ -1,7 +1,6 @@
 package dev.langchain4j.cdi.mcp.server.schema;
 
 import dev.langchain4j.cdi.mcp.server.api.McpFrameworkTypes;
-import dev.langchain4j.cdi.mcp.server.api.McpHeader;
 import dev.langchain4j.cdi.mcp.server.error.McpHeaderDefinitionException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
@@ -9,16 +8,18 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
+import org.mcpjava.server.tools.McpParamHeader;
 
 /**
- * Enforces the four constraints SEP-2243 puts on an {@code x-mcp-header} argument designation.
+ * Validates the names and parameter types of {@code x-mcp-header} argument designations.
  *
  * <p>Validation runs at tool registration, not at call time, and it throws. SEP-2243 requires a client to
  * <em>exclude</em> a tool whose designation violates any constraint from the result of {@code tools/list}: a malformed
  * value therefore produces no error a user would ever see, it just makes the tool silently vanish from the client's
  * catalogue. Failing the deployment is the only place the mistake is visible.
  *
- * @see McpHeader
+ * @see McpParamHeader
  */
 public final class McpHeaderValidator {
 
@@ -27,10 +28,13 @@ public final class McpHeaderValidator {
 
     private static final String PERMITTED_TYPES_TEXT = "integer, string, boolean";
 
+    // RFC 9110 field-name token syntax.
+    private static final Pattern HEADER_NAME = Pattern.compile("[a-zA-Z0-9!#$%&'*+.^_`|~-]+");
+
     private McpHeaderValidator() {}
 
     /**
-     * Validates every {@link McpHeader} designation on the given tool method.
+     * Validates every {@link McpParamHeader} designation on the given tool method.
      *
      * @param toolName the tool's advertised name, used in the failure message
      * @param method the {@code @Tool} method to inspect
@@ -40,7 +44,7 @@ public final class McpHeaderValidator {
         Map<String, String> designatedBy = new HashMap<>();
 
         for (Parameter param : method.getParameters()) {
-            McpHeader designation = param.getAnnotation(McpHeader.class);
+            McpParamHeader designation = param.getAnnotation(McpParamHeader.class);
             if (designation == null) {
                 continue;
             }
@@ -58,12 +62,12 @@ public final class McpHeaderValidator {
             if (headerName.isEmpty()) {
                 throw fail(toolName, paramName, headerName, "the x-mcp-header value MUST NOT be empty");
             }
-            if (!isLegalHeaderName(headerName)) {
+            if (!HEADER_NAME.matcher(headerName).matches()) {
                 throw fail(
                         toolName,
                         paramName,
                         headerName,
-                        "the x-mcp-header value MUST contain only ASCII characters, excluding space and ':'");
+                        "the x-mcp-header value MUST be a valid HTTP field name (RFC 9110)");
             }
             String jsonType = JsonSchemaGenerator.mapJavaTypeToJsonSchema(param.getType());
             if (!PERMITTED_TYPES.contains(jsonType)) {
@@ -88,24 +92,10 @@ public final class McpHeaderValidator {
         }
     }
 
-    /**
-     * ASCII, excluding space and {@code ':'}. Control characters are excluded too: they are ASCII, but never legal in
-     * an HTTP field name, so a designation carrying one could never be mirrored into a header.
-     */
-    private static boolean isLegalHeaderName(String value) {
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c <= 0x20 || c >= 0x7F || c == ':') {
-                return false;
-            }
-        }
-        return true;
-    }
-
     private static McpHeaderDefinitionException fail(
             String toolName, String paramName, String headerName, String rule) {
         return new McpHeaderDefinitionException("Tool '" + toolName + "', parameter '" + paramName
-                + "': invalid @McpHeader(\"" + headerName + "\") — " + rule
+                + "': invalid @McpParamHeader(\"" + headerName + "\") — " + rule
                 + ". SEP-2243 requires clients to exclude a tool with an invalid designation from tools/list, "
                 + "so this tool would silently disappear from every conforming client.");
     }

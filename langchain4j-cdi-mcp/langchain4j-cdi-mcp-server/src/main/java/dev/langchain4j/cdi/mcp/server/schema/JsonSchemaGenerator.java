@@ -1,7 +1,6 @@
 package dev.langchain4j.cdi.mcp.server.schema;
 
 import dev.langchain4j.cdi.mcp.server.api.McpFrameworkTypes;
-import dev.langchain4j.cdi.mcp.server.api.McpHeader;
 import jakarta.json.Json;
 import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonObject;
@@ -10,6 +9,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.List;
 import java.util.Set;
+import org.mcpjava.server.tools.McpParamHeader;
 import org.mcpjava.server.tools.ToolArg;
 
 /** Generates JSON Schema objects from Java method signatures for MCP tool descriptions. */
@@ -51,7 +51,7 @@ public class JsonSchemaGenerator {
             ToolArg annotation = param.getAnnotation(ToolArg.class);
             String description = annotation != null ? annotation.description() : "";
 
-            McpHeader header = includeHeaderDesignations ? param.getAnnotation(McpHeader.class) : null;
+            McpParamHeader header = includeHeaderDesignations ? param.getAnnotation(McpParamHeader.class) : null;
             properties.add(
                     paramName,
                     buildPropertySchema(

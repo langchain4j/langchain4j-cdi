@@ -1,7 +1,6 @@
 package dev.langchain4j.cdi.mcp.server.schema;
 
 import dev.langchain4j.cdi.mcp.server.api.McpFrameworkTypes;
-import dev.langchain4j.cdi.mcp.server.api.McpHeader;
 import dev.langchain4j.cdi.mcp.server.error.McpInputSchemaDefinitionException;
 import jakarta.json.Json;
 import jakarta.json.JsonException;
@@ -13,6 +12,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.HashSet;
 import java.util.Set;
+import org.mcpjava.server.tools.McpParamHeader;
 
 /**
  * Parses and enforces the three consistency rules a {@code @McpInputSchema}-supplied document must satisfy against the
@@ -41,7 +41,7 @@ public final class McpInputSchemaValidator {
         JsonObject schema = parse(toolName, rawSchema);
         requireObjectType(toolName, schema);
         requireBindableRequiredProperties(toolName, method, schema);
-        rejectCombinationWithMcpHeader(toolName, method);
+        rejectCombinationWithMcpParamHeader(toolName, method);
         return schema;
     }
 
@@ -94,13 +94,13 @@ public final class McpInputSchemaValidator {
         }
     }
 
-    private static void rejectCombinationWithMcpHeader(String toolName, Method method) {
+    private static void rejectCombinationWithMcpParamHeader(String toolName, Method method) {
         for (Parameter param : method.getParameters()) {
-            if (param.isAnnotationPresent(McpHeader.class)) {
+            if (param.isAnnotationPresent(McpParamHeader.class)) {
                 throw fail(
                         toolName,
-                        "@McpInputSchema cannot be combined with @McpHeader on the same tool; SEP-2243 request "
-                                + "validation reads header designations from the reflected @McpHeader annotations, "
+                        "@McpInputSchema cannot be combined with @McpParamHeader on the same tool; SEP-2243 request "
+                                + "validation reads header designations from the reflected @McpParamHeader annotations, "
                                 + "independently of the hand-written schema, so the two could drift and validate "
                                 + "headers the client was never told about");
             }

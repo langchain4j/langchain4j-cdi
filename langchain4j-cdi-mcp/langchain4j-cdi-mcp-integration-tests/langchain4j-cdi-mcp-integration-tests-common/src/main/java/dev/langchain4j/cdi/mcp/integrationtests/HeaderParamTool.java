@@ -1,7 +1,7 @@
 package dev.langchain4j.cdi.mcp.integrationtests;
 
-import dev.langchain4j.cdi.mcp.server.api.McpHeader;
 import jakarta.enterprise.context.ApplicationScoped;
+import org.mcpjava.server.tools.McpParamHeader;
 import org.mcpjava.server.tools.Tool;
 import org.mcpjava.server.tools.ToolArg;
 
@@ -36,8 +36,8 @@ public class HeaderParamTool {
      */
     @Tool(name = TENANT_ECHO, description = "Echoes arguments designated with SEP-2243 x-mcp-header")
     public String tenantEcho(
-            @ToolArg(name = "tenant", description = "Tenant identifier") @McpHeader(TENANT_HEADER) String tenant,
-            @ToolArg(name = "attempt", description = "Attempt number") @McpHeader(ATTEMPT_HEADER) int attempt) {
+            @ToolArg(name = "tenant", description = "Tenant identifier") @McpParamHeader(TENANT_HEADER) String tenant,
+            @ToolArg(name = "attempt", description = "Attempt number") @McpParamHeader(ATTEMPT_HEADER) int attempt) {
         return "tenant=" + tenant + ", attempt=" + attempt;
     }
 }

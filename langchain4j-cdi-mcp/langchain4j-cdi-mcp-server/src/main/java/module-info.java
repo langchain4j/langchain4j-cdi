@@ -8,7 +8,7 @@
  */
 open module dev.langchain4j.cdi.mcp.server {
     requires transitive jakarta.cdi;
-    requires transitive mcp.server.api;
+    requires transitive org.mcpjava.server;
     requires jakarta.inject;
     requires jakarta.json;
     requires jakarta.ws.rs;

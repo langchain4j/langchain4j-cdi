@@ -15,6 +15,7 @@ import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
 import org.mcpjava.server.FeatureType;
+import org.mcpjava.server.tools.McpParamHeader;
 import org.mcpjava.server.tools.Tool;
 
 /** Describes a discovered MCP tool, holding its metadata, JSON Schema, and the backing bean method. */
@@ -134,8 +135,8 @@ public class McpToolDescriptor {
      * @param beanClass the CDI bean class that declares the method
      * @param method the method annotated with {@link Tool}
      * @return a new descriptor populated from the annotation and method signature
-     * @throws dev.langchain4j.cdi.mcp.server.error.McpHeaderDefinitionException if an
-     *     {@link dev.langchain4j.cdi.mcp.server.api.McpHeader} designation violates SEP-2243
+     * @throws dev.langchain4j.cdi.mcp.server.error.McpHeaderDefinitionException if an {@link McpParamHeader}
+     *     designation violates SEP-2243
      * @throws dev.langchain4j.cdi.mcp.server.error.McpIconProviderException if an {@code @Icons} annotation names an
      *     icon provider that cannot be resolved
      * @throws dev.langchain4j.cdi.mcp.server.error.McpInputSchemaDefinitionException if an {@link McpInputSchema}
@@ -208,7 +209,7 @@ public class McpToolDescriptor {
 
     /**
      * Returns the SEP-2243 {@code x-mcp-header} designations this tool declares, resolved at registration time from the
-     * {@link dev.langchain4j.cdi.mcp.server.api.McpHeader} annotations on the backing method.
+     * {@link McpParamHeader} annotations on the backing method.
      *
      * <p>The keys are the argument names used in the tool's input schema and in the {@code tools/call}
      * {@code arguments} object; the values are the header name suffixes, so a designation {@code "Tenant-Id"} is

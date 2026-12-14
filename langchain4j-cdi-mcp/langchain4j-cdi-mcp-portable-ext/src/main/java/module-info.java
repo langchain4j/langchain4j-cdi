@@ -6,7 +6,7 @@ open module dev.langchain4j.cdi.mcp.portable {
     requires jakarta.cdi;
     requires dev.langchain4j.cdi.mcp.server;
     requires java.logging;
-    requires mcp.server.api;
+    requires org.mcpjava.server;
 
     provides jakarta.enterprise.inject.spi.Extension with
             dev.langchain4j.cdi.mcp.portableextension.McpServerPortableExtension;

@@ -12,8 +12,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * SEP-2243 puts four constraints on {@code x-mcp-header}. A client MUST exclude a tool that violates any of them from
- * {@code tools/list}, so the tool would vanish silently: these must fail at registration, loudly.
+ * A client MUST exclude a tool with an invalid {@code x-mcp-header} designation from {@code tools/list}, so the tool
+ * would vanish silently: these must fail at registration, loudly.
  */
 class McpHeaderValidatorTest {
 
@@ -48,7 +48,7 @@ class McpHeaderValidatorTest {
                 .isInstanceOf(McpHeaderDefinitionException.class)
                 .hasMessageContaining("space_designation")
                 .hasMessageContaining("tenant")
-                .hasMessageContaining("only ASCII characters, excluding space and ':'");
+                .hasMessageContaining("valid HTTP field name");
     }
 
     @Test
@@ -58,7 +58,7 @@ class McpHeaderValidatorTest {
         assertThatThrownBy(() -> McpToolDescriptor.fromMethod(HeaderArgTool.class, colon))
                 .isInstanceOf(McpHeaderDefinitionException.class)
                 .hasMessageContaining("colon_designation")
-                .hasMessageContaining("only ASCII characters, excluding space and ':'");
+                .hasMessageContaining("valid HTTP field name");
     }
 
     @Test
@@ -68,7 +68,17 @@ class McpHeaderValidatorTest {
         assertThatThrownBy(() -> McpToolDescriptor.fromMethod(HeaderArgTool.class, nonAscii))
                 .isInstanceOf(McpHeaderDefinitionException.class)
                 .hasMessageContaining("non_ascii_designation")
-                .hasMessageContaining("only ASCII characters, excluding space and ':'");
+                .hasMessageContaining("valid HTTP field name");
+    }
+
+    @Test
+    void shouldRejectValueContainingSlash() throws Exception {
+        Method slash = method("slash", String.class);
+
+        assertThatThrownBy(() -> McpToolDescriptor.fromMethod(HeaderArgTool.class, slash))
+                .isInstanceOf(McpHeaderDefinitionException.class)
+                .hasMessageContaining("slash_designation")
+                .hasMessageContaining("valid HTTP field name");
     }
 
     @Test

@@ -13,7 +13,7 @@ open module dev.langchain4j.cdi.mcp.invoker.cdi41 {
     requires jakarta.cdi;
     requires jakarta.cdi.lang.model;
     requires dev.langchain4j.cdi.mcp.server;
-    requires mcp.server.api;
+    requires org.mcpjava.server;
     requires java.logging;
 
     exports dev.langchain4j.cdi.mcp.invoker.cdi41;
