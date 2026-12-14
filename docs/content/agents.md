@@ -149,6 +149,10 @@ It also takes these CDI bean names, which `@RegisterAIService` takes too, except
 | `hallucinatedToolNameStrategyName` | `Function<ToolExecutionRequest, ToolExecutionResultMessage>` | Answers the LLM when it asks for a tool that does not exist |
 | `inputGuardrailsConfigName` | `InputGuardrailsConfig` | Configuration of the input guardrails |
 | `outputGuardrailsConfigName` | `OutputGuardrailsConfig` | Configuration of the output guardrails, such as the maximum number of retries |
+| `toolInputGuardrailNames` | `ToolInputGuardrail` | Guardrails of the arguments of every tool call; `toolInputGuardrails` lists them by class instead |
+| `toolOutputGuardrailNames` | `ToolOutputGuardrail` | Guardrails of the result of every tool call; `toolOutputGuardrails` lists them by class instead |
+| `toolInputGuardrailsConfigName` | `ToolInputGuardrailsConfig` | Configuration of the tool input guardrails |
+| `toolOutputGuardrailsConfigName` | `ToolOutputGuardrailsConfig` | Configuration of the tool output guardrails |
 | `systemMessageTransformerName` | `UnaryOperator<String>` or `BiFunction<String, InvocationContext, String>` | Transforms the system message before each call to the LLM |
 | `contextName` | `Function<AgenticScope, String>` | Adds context from the agentic scope to the prompt when the agent runs in an agentic system. Needs an `@Agent` method |
 

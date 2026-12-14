@@ -2,8 +2,12 @@ package dev.langchain4j.cdi.aiservice;
 
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
+import dev.langchain4j.guardrail.ToolInputGuardrail;
+import dev.langchain4j.guardrail.ToolOutputGuardrail;
 import dev.langchain4j.guardrail.config.InputGuardrailsConfig;
 import dev.langchain4j.guardrail.config.OutputGuardrailsConfig;
+import dev.langchain4j.guardrail.config.ToolInputGuardrailsConfig;
+import dev.langchain4j.guardrail.config.ToolOutputGuardrailsConfig;
 import dev.langchain4j.invocation.InvocationContext;
 import dev.langchain4j.service.AiServices;
 import dev.langchain4j.service.tool.ToolArgumentsErrorHandler;
@@ -23,7 +27,7 @@ import java.util.logging.Logger;
 /**
  * The tools of an AI service or simple agent, and the other settings of its builder that its annotation names: the tool
  * error handlers, the tool search strategy, the hallucinated tool name strategy, the guardrails configurations, the
- * system message transformer and the tool loop. Each bean is {@code null} when it is not named.
+ * tool guardrails, the system message transformer and the tool loop. Each bean is {@code null} when it is not named.
  *
  * <p><b>Internal:</b> this record is public only because the agents, in another package, share it with the AI services.
  * Applications should not use it.
@@ -35,6 +39,10 @@ import java.util.logging.Logger;
  * @param hallucinatedToolNameStrategy answers the LLM when it asks for a tool that does not exist
  * @param inputGuardrailsConfig the configuration of the input guardrails
  * @param outputGuardrailsConfig the configuration of the output guardrails
+ * @param toolInputGuardrails the guardrails of the arguments of every tool call, never {@code null}
+ * @param toolOutputGuardrails the guardrails of the result of every tool call, never {@code null}
+ * @param toolInputGuardrailsConfig the configuration of the tool input guardrails
+ * @param toolOutputGuardrailsConfig the configuration of the tool output guardrails
  * @param systemMessageTransformer transforms the system message before each call to the LLM
  * @param toolLoopSettings the settings of the tool-calling loop, never {@code null}
  */
@@ -46,6 +54,10 @@ public record AiServiceSettings(
         Function<ToolExecutionRequest, ToolExecutionResultMessage> hallucinatedToolNameStrategy,
         InputGuardrailsConfig inputGuardrailsConfig,
         OutputGuardrailsConfig outputGuardrailsConfig,
+        List<ToolInputGuardrail> toolInputGuardrails,
+        List<ToolOutputGuardrail> toolOutputGuardrails,
+        ToolInputGuardrailsConfig toolInputGuardrailsConfig,
+        ToolOutputGuardrailsConfig toolOutputGuardrailsConfig,
         BiFunction<String, InvocationContext, String> systemMessageTransformer,
         ToolLoopSettings toolLoopSettings) {
 
@@ -80,6 +92,18 @@ public record AiServiceSettings(
 
         /** @param config the configuration of the output guardrails */
         void outputGuardrailsConfig(OutputGuardrailsConfig config);
+
+        /** @param guardrails the guardrails of the arguments of every tool call */
+        void toolInputGuardrails(List<ToolInputGuardrail> guardrails);
+
+        /** @param guardrails the guardrails of the result of every tool call */
+        void toolOutputGuardrails(List<ToolOutputGuardrail> guardrails);
+
+        /** @param config the configuration of the tool input guardrails */
+        void toolInputGuardrailsConfig(ToolInputGuardrailsConfig config);
+
+        /** @param config the configuration of the tool output guardrails */
+        void toolOutputGuardrailsConfig(ToolOutputGuardrailsConfig config);
 
         /** @param transformer transforms the system message */
         void systemMessageTransformer(BiFunction<String, InvocationContext, String> transformer);
@@ -133,6 +157,18 @@ public record AiServiceSettings(
         }
         if (outputGuardrailsConfig != null) {
             target.outputGuardrailsConfig(outputGuardrailsConfig);
+        }
+        if (!toolInputGuardrails.isEmpty()) {
+            target.toolInputGuardrails(toolInputGuardrails);
+        }
+        if (!toolOutputGuardrails.isEmpty()) {
+            target.toolOutputGuardrails(toolOutputGuardrails);
+        }
+        if (toolInputGuardrailsConfig != null) {
+            target.toolInputGuardrailsConfig(toolInputGuardrailsConfig);
+        }
+        if (toolOutputGuardrailsConfig != null) {
+            target.toolOutputGuardrailsConfig(toolOutputGuardrailsConfig);
         }
         if (systemMessageTransformer != null) {
             target.systemMessageTransformer(systemMessageTransformer);
@@ -190,6 +226,26 @@ public record AiServiceSettings(
             }
 
             @Override
+            public void toolInputGuardrails(List<ToolInputGuardrail> guardrails) {
+                builder.toolInputGuardrails(guardrails);
+            }
+
+            @Override
+            public void toolOutputGuardrails(List<ToolOutputGuardrail> guardrails) {
+                builder.toolOutputGuardrails(guardrails);
+            }
+
+            @Override
+            public void toolInputGuardrailsConfig(ToolInputGuardrailsConfig config) {
+                builder.toolInputGuardrailsConfig(config);
+            }
+
+            @Override
+            public void toolOutputGuardrailsConfig(ToolOutputGuardrailsConfig config) {
+                builder.toolOutputGuardrailsConfig(config);
+            }
+
+            @Override
             public void systemMessageTransformer(BiFunction<String, InvocationContext, String> transformer) {
                 builder.systemMessageTransformer(transformer);
             }
@@ -225,6 +281,12 @@ public record AiServiceSettings(
         private String hallucinatedToolNameStrategyName = "";
         private String inputGuardrailsConfigName = "";
         private String outputGuardrailsConfigName = "";
+        private Class<? extends ToolInputGuardrail>[] toolInputGuardrails;
+        private String[] toolInputGuardrailNames = {};
+        private Class<? extends ToolOutputGuardrail>[] toolOutputGuardrails;
+        private String[] toolOutputGuardrailNames = {};
+        private String toolInputGuardrailsConfigName = "";
+        private String toolOutputGuardrailsConfigName = "";
         private String systemMessageTransformerName = "";
         private int maxToolCallingRoundTrips = -1;
         private boolean executeToolsConcurrently;
@@ -320,6 +382,60 @@ public record AiServiceSettings(
         }
 
         /**
+         * @param toolInputGuardrails classes of the {@link ToolInputGuardrail}s, which take precedence over the names
+         * @return this builder
+         */
+        public Builder toolInputGuardrails(Class<? extends ToolInputGuardrail>[] toolInputGuardrails) {
+            this.toolInputGuardrails = toolInputGuardrails;
+            return this;
+        }
+
+        /**
+         * @param toolInputGuardrailNames names of {@link ToolInputGuardrail} beans
+         * @return this builder
+         */
+        public Builder toolInputGuardrailNames(String... toolInputGuardrailNames) {
+            this.toolInputGuardrailNames = toolInputGuardrailNames;
+            return this;
+        }
+
+        /**
+         * @param toolOutputGuardrails classes of the {@link ToolOutputGuardrail}s, which take precedence over the names
+         * @return this builder
+         */
+        public Builder toolOutputGuardrails(Class<? extends ToolOutputGuardrail>[] toolOutputGuardrails) {
+            this.toolOutputGuardrails = toolOutputGuardrails;
+            return this;
+        }
+
+        /**
+         * @param toolOutputGuardrailNames names of {@link ToolOutputGuardrail} beans
+         * @return this builder
+         */
+        public Builder toolOutputGuardrailNames(String... toolOutputGuardrailNames) {
+            this.toolOutputGuardrailNames = toolOutputGuardrailNames;
+            return this;
+        }
+
+        /**
+         * @param toolInputGuardrailsConfigName name of a {@link ToolInputGuardrailsConfig} bean
+         * @return this builder
+         */
+        public Builder toolInputGuardrailsConfigName(String toolInputGuardrailsConfigName) {
+            this.toolInputGuardrailsConfigName = toolInputGuardrailsConfigName;
+            return this;
+        }
+
+        /**
+         * @param toolOutputGuardrailsConfigName name of a {@link ToolOutputGuardrailsConfig} bean
+         * @return this builder
+         */
+        public Builder toolOutputGuardrailsConfigName(String toolOutputGuardrailsConfigName) {
+            this.toolOutputGuardrailsConfigName = toolOutputGuardrailsConfigName;
+            return this;
+        }
+
+        /**
          * @param systemMessageTransformerName name of a {@code UnaryOperator<String>} or {@code BiFunction<String,
          *     InvocationContext, String>} bean
          * @return this builder
@@ -405,9 +521,52 @@ public record AiServiceSettings(
                             OutputGuardrailsConfig.class,
                             "outputGuardrailsConfigName",
                             "OutputGuardrailsConfig"),
+                    resolveToolGuardrails(
+                            ToolInputGuardrail.class,
+                            toolInputGuardrails,
+                            toolInputGuardrailNames,
+                            "toolInputGuardrail"),
+                    resolveToolGuardrails(
+                            ToolOutputGuardrail.class,
+                            toolOutputGuardrails,
+                            toolOutputGuardrailNames,
+                            "toolOutputGuardrail"),
+                    CdiLookupHelper.resolveNamed(
+                            lookup,
+                            toolInputGuardrailsConfigName,
+                            ToolInputGuardrailsConfig.class,
+                            "toolInputGuardrailsConfigName",
+                            "ToolInputGuardrailsConfig"),
+                    CdiLookupHelper.resolveNamed(
+                            lookup,
+                            toolOutputGuardrailsConfigName,
+                            ToolOutputGuardrailsConfig.class,
+                            "toolOutputGuardrailsConfigName",
+                            "ToolOutputGuardrailsConfig"),
                     resolveSystemMessageTransformer(lookup, systemMessageTransformerName),
                     ToolLoopSettings.resolve(
                             lookup, maxToolCallingRoundTrips, executeToolsConcurrently, toolExecutorName, ownerName));
+        }
+
+        /**
+         * Resolves tool guardrails like the input and output guardrails: by class when classes are given, else by name.
+         * With both, the classes are used and a warning is logged.
+         */
+        private <G> List<G> resolveToolGuardrails(
+                Class<G> type, Class<? extends G>[] guardrailClasses, String[] guardrailNames, String attribute) {
+            boolean byClass = guardrailClasses != null && guardrailClasses.length > 0;
+            if (byClass && guardrailNames.length > 0) {
+                LOGGER.log(
+                        Level.WARNING,
+                        "Both {0}s and {0}Names specified for {1}. Using {0}s classes and ignoring {0}Names.",
+                        new Object[] {attribute, ownerName});
+            }
+            if (byClass) {
+                return CdiLookupHelper.resolveGuardrailsByClass(lookup, guardrailClasses);
+            }
+            return guardrailNames.length > 0
+                    ? CdiLookupHelper.resolveGuardrailsByName(lookup, type, guardrailNames)
+                    : List.of();
         }
 
         private List<ToolProvider> resolveToolProviders() {

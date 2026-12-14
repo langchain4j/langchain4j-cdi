@@ -57,8 +57,12 @@ import dev.langchain4j.cdi.spi.RegisterSupervisorAgent;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.guardrail.InputGuardrail;
 import dev.langchain4j.guardrail.OutputGuardrail;
+import dev.langchain4j.guardrail.ToolInputGuardrail;
+import dev.langchain4j.guardrail.ToolOutputGuardrail;
 import dev.langchain4j.guardrail.config.InputGuardrailsConfig;
 import dev.langchain4j.guardrail.config.OutputGuardrailsConfig;
+import dev.langchain4j.guardrail.config.ToolInputGuardrailsConfig;
+import dev.langchain4j.guardrail.config.ToolOutputGuardrailsConfig;
 import dev.langchain4j.invocation.InvocationContext;
 import dev.langchain4j.memory.ChatMemory;
 import dev.langchain4j.memory.chat.ChatMemoryProvider;
@@ -1102,6 +1106,12 @@ public class CommonAgentCreator {
                     .hallucinatedToolNameStrategyName(ann.hallucinatedToolNameStrategyName())
                     .inputGuardrailsConfigName(ann.inputGuardrailsConfigName())
                     .outputGuardrailsConfigName(ann.outputGuardrailsConfigName())
+                    .toolInputGuardrails(ann.toolInputGuardrails())
+                    .toolInputGuardrailNames(ann.toolInputGuardrailNames())
+                    .toolOutputGuardrails(ann.toolOutputGuardrails())
+                    .toolOutputGuardrailNames(ann.toolOutputGuardrailNames())
+                    .toolInputGuardrailsConfigName(ann.toolInputGuardrailsConfigName())
+                    .toolOutputGuardrailsConfigName(ann.toolOutputGuardrailsConfigName())
                     .systemMessageTransformerName(ann.systemMessageTransformerName())
                     .maxToolCallingRoundTrips(ann.maxToolCallingRoundTrips())
                     .executeToolsConcurrently(ann.executeToolsConcurrently())
@@ -1207,6 +1217,26 @@ public class CommonAgentCreator {
                 @Override
                 public void outputGuardrailsConfig(OutputGuardrailsConfig config) {
                     builder.outputGuardrailsConfig(config);
+                }
+
+                @Override
+                public void toolInputGuardrails(List<ToolInputGuardrail> guardrails) {
+                    builder.toolInputGuardrails(guardrails.toArray(ToolInputGuardrail[]::new));
+                }
+
+                @Override
+                public void toolOutputGuardrails(List<ToolOutputGuardrail> guardrails) {
+                    builder.toolOutputGuardrails(guardrails.toArray(ToolOutputGuardrail[]::new));
+                }
+
+                @Override
+                public void toolInputGuardrailsConfig(ToolInputGuardrailsConfig config) {
+                    builder.toolInputGuardrailsConfig(config);
+                }
+
+                @Override
+                public void toolOutputGuardrailsConfig(ToolOutputGuardrailsConfig config) {
+                    builder.toolOutputGuardrailsConfig(config);
                 }
 
                 @Override
