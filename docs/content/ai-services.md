@@ -51,11 +51,18 @@ The proxy is registered as a CDI bean and can be injected into any CDI-managed b
 | `outputGuardrailNames` | Names of `OutputGuardrail` CDI beans |
 | `inputGuardrailsConfigName` | Name of the `InputGuardrailsConfig` CDI bean |
 | `outputGuardrailsConfigName` | Name of the `OutputGuardrailsConfig` CDI bean, such as the maximum number of retries |
+| `toolInputGuardrails` | Array of `ToolInputGuardrail` classes, applied to the arguments of every tool call |
+| `toolInputGuardrailNames` | Names of `ToolInputGuardrail` CDI beans |
+| `toolOutputGuardrails` | Array of `ToolOutputGuardrail` classes, applied to the result of every tool call |
+| `toolOutputGuardrailNames` | Names of `ToolOutputGuardrail` CDI beans |
+| `toolInputGuardrailsConfigName` | Name of the `ToolInputGuardrailsConfig` CDI bean |
+| `toolOutputGuardrailsConfigName` | Name of the `ToolOutputGuardrailsConfig` CDI bean |
 | `systemMessageTransformerName` | Name of a `UnaryOperator<String>` or `BiFunction<String, InvocationContext, String>` CDI bean that transforms the system message before each call to the LLM |
 | `listenerNames` | Names of `AiServiceListener` CDI beans |
 
 A bean named by `toolProviderName`, `toolProviderNames`, `toolSearchStrategyName`, `hallucinatedToolNameStrategyName`,
-`inputGuardrailsConfigName`, `outputGuardrailsConfigName` or `systemMessageTransformerName` that cannot be resolved,
+`inputGuardrailsConfigName`, `outputGuardrailsConfigName`, `toolInputGuardrailsConfigName`,
+`toolOutputGuardrailsConfigName` or `systemMessageTransformerName` that cannot be resolved,
 or that has the wrong type, is logged as a warning and ignored.
 
 ## Tool Error Handling
@@ -143,6 +150,60 @@ public interface SafeChatService {
 ```
 
 If both class arrays and name arrays are specified for the same guardrail direction, the classes take precedence and the names are ignored.
+
+## Tool Guardrails
+
+Tool guardrails check the tool calls of the LLM, where the guardrails above check the messages. A `ToolInputGuardrail`
+sees the arguments of a call before the tool runs: it can reject the call or rewrite its arguments. A
+`ToolOutputGuardrail` sees the result before the LLM gets it: it can reject or replace it. They require LangChain4j
+1.25.0 or later, where their API is still marked experimental.
+
+```java
+@ApplicationScoped
+@Named("noPathTraversal")
+public class NoPathTraversalGuardrail implements ToolInputGuardrail {
+
+    @Override
+    public ToolInputGuardrailResult validate(ToolInputGuardrailRequest request) {
+        String path = String.valueOf(request.toolArgumentsAsMap().get("path"));
+        return path.contains("..") ? failure("The path must not contain '..'") : success();
+    }
+}
+
+@RegisterAIService(
+    tools = \{FileTools.class},
+    toolInputGuardrailNames = {"noPathTraversal"},
+    toolOutputGuardrails = \{SecretsRedactingGuardrail.class}
+)
+public interface FileAssistant {
+    String chat(String userMessage);
+}
+```
+
+- `toolInputGuardrails` / `toolInputGuardrailNames` and `toolOutputGuardrails` / `toolOutputGuardrailNames` apply to
+  **every** tool of the AI service, also to the tools of a tool provider. As for the other guardrails, a class that is
+  a CDI bean is taken from the container, otherwise it is instantiated with its no-arg constructor; with both classes
+  and names for one direction, the classes are used and a warning is logged; a name that cannot be resolved is skipped
+  with a warning.
+- To guard one tool only, put LangChain4j's `@ToolInputGuardrails` or `@ToolOutputGuardrails` on the `@Tool` method or
+  on its class. The guardrail classes they list are also resolved as CDI beans, so they can use injection. They run
+  together with the ones of the AI service.
+- `toolInputGuardrailsConfigName` and `toolOutputGuardrailsConfigName` name the `ToolInputGuardrailsConfig` and
+  `ToolOutputGuardrailsConfig` beans. For example, when an input guardrail rewrites the arguments of a call, the tool
+  result tells the LLM so in a note; this turns the note off:
+
+```java
+@Produces
+@ApplicationScoped
+@Named("noRewriteNote")
+ToolInputGuardrailsConfig noRewriteNote() {
+    return ToolInputGuardrailsConfig.builder().argumentsRewriteNoteEnabled(false).build();
+}
+```
+
+On Quarkus, a guardrail bean that is only listed by class (in `toolInputGuardrails`, or in `@ToolInputGuardrails` on a
+tool) is removed as unused by ArC, and is then instantiated without injection. Give it a `@Named` qualifier or mark it
+`@Unremovable`.
 
 ## AI Service Listeners
 

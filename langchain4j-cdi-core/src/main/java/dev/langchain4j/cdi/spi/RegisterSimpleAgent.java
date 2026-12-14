@@ -6,6 +6,8 @@ import dev.langchain4j.agentic.Agent;
 import dev.langchain4j.agentic.declarative.TypedKey;
 import dev.langchain4j.guardrail.InputGuardrail;
 import dev.langchain4j.guardrail.OutputGuardrail;
+import dev.langchain4j.guardrail.ToolInputGuardrail;
+import dev.langchain4j.guardrail.ToolOutputGuardrail;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Stereotype;
 import java.lang.annotation.Annotation;
@@ -294,6 +296,65 @@ public @interface RegisterSimpleAgent {
      * @return the output guardrails configuration bean name
      */
     String outputGuardrailsConfigName() default "";
+
+    /**
+     * Tool input guardrail classes, applied to the arguments of every tool call before the tool runs: a guardrail can
+     * reject the call or rewrite its arguments. They are added to the ones declared with {@code @ToolInputGuardrails}
+     * on a tool. If a class is a CDI managed bean, the bean instance is used; otherwise it is instantiated via its
+     * no-arg constructor. Mutually exclusive with {@link #toolInputGuardrailNames()}: if both are specified, only the
+     * classes are used and the names are ignored.
+     *
+     * @return the tool input guardrail classes
+     */
+    Class<? extends ToolInputGuardrail>[] toolInputGuardrails() default {};
+
+    /**
+     * Tool output guardrail classes, applied to the result of every tool call before the LLM gets it: a guardrail can
+     * reject the result or replace it. They are added to the ones declared with {@code @ToolOutputGuardrails} on a
+     * tool. If a class is a CDI managed bean, the bean instance is used; otherwise it is instantiated via its no-arg
+     * constructor. Mutually exclusive with {@link #toolOutputGuardrailNames()}: if both are specified, only the classes
+     * are used and the names are ignored.
+     *
+     * @return the tool output guardrail classes
+     */
+    Class<? extends ToolOutputGuardrail>[] toolOutputGuardrails() default {};
+
+    /**
+     * Named CDI beans implementing {@link ToolInputGuardrail}, applied to the arguments of every tool call before the
+     * tool runs. Unresolvable names are skipped with a WARNING log. Mutually exclusive with
+     * {@link #toolInputGuardrails()}: if both are specified, only the classes are used and the names are ignored.
+     * Supports expressions.
+     *
+     * @return the tool input guardrail bean names
+     */
+    String[] toolInputGuardrailNames() default {};
+
+    /**
+     * Named CDI beans implementing {@link ToolOutputGuardrail}, applied to the result of every tool call before the LLM
+     * gets it. Unresolvable names are skipped with a WARNING log. Mutually exclusive with
+     * {@link #toolOutputGuardrails()}: if both are specified, only the classes are used and the names are ignored.
+     * Supports expressions.
+     *
+     * @return the tool output guardrail bean names
+     */
+    String[] toolOutputGuardrailNames() default {};
+
+    /**
+     * CDI bean name of the {@link dev.langchain4j.guardrail.config.ToolInputGuardrailsConfig} of the tool input
+     * guardrails, such as the note that tells the LLM that a guardrail rewrote the arguments of its call. It applies to
+     * every tool, also to the guardrails declared on the tool itself. Supports expressions.
+     *
+     * @return the tool input guardrails configuration bean name
+     */
+    String toolInputGuardrailsConfigName() default "";
+
+    /**
+     * CDI bean name of the {@link dev.langchain4j.guardrail.config.ToolOutputGuardrailsConfig} of the tool output
+     * guardrails. It applies to every tool, also to the guardrails declared on the tool itself. Supports expressions.
+     *
+     * @return the tool output guardrails configuration bean name
+     */
+    String toolOutputGuardrailsConfigName() default "";
 
     /**
      * CDI bean name of a transformer of the system message, applied before each call to the LLM: a
