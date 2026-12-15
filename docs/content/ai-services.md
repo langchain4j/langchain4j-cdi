@@ -149,7 +149,13 @@ public interface SafeChatService {
 }
 ```
 
-If both class arrays and name arrays are specified for the same guardrail direction, the classes take precedence and the names are ignored.
+A guardrail class that is a CDI bean is taken from the container, so it can use injection; otherwise it is
+instantiated with its no-arg constructor. LangChain4j creates guardrail classes through its `ClassInstanceFactory`
+SPI, which this extension implements, so this also applies to the guardrails declared with LangChain4j's own
+`@InputGuardrails` and `@OutputGuardrails` annotations on the interface or its methods.
+
+If both class arrays and name arrays are specified for the same guardrail direction, the classes take precedence and
+the names are ignored. A name that cannot be resolved is skipped with a warning.
 
 ## Tool Guardrails
 

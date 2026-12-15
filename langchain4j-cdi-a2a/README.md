@@ -160,7 +160,7 @@ Repeats sub-agents until an exit condition is met or `maxIterations` is reached.
 | `maxIterations` | `10` | Maximum number of iterations |
 | `exitConditionName` | `""` | CDI bean name of a `Predicate<AgenticScope>` or `BiPredicate<AgenticScope, Integer>` that triggers early exit. When both `Predicate` and `BiPredicate` beans are registered under the same name, `Predicate` takes precedence |
 | `exitConditionDescription` | `""` | Human-readable description of the exit condition, forwarded to the loop builder |
-| `testAfterEachIteration` | `false` | When `true`, the exit condition is evaluated after each iteration completes rather than before |
+| `testAfterEachIteration` | `false` | When `true`, the exit condition is evaluated only at the end of each iteration; by default it is evaluated after each sub-agent, so the loop can stop in the middle of an iteration |
 
 When `exitConditionName` is blank, the loop runs until `maxIterations` is exhausted.
 
