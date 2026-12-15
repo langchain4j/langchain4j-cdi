@@ -52,7 +52,9 @@ jobs:
           git remote -v
           git log
       - name: Release Prepare
-        run: mvn --batch-mode release:prepare -e -DreleaseVersion=${{ github.event.inputs.version }} -DdevelopmentVersion=${{ github.event.inputs.nextVersion }}-SNAPSHOT
+        # jlink-vidocq brings langchain4j-cdi-jlink into the reactor so its parent version is updated too
+        # (it is never deployed: maven.deploy.skip)
+        run: mvn --batch-mode release:prepare -e -Pjlink-vidocq -DreleaseVersion=${{ github.event.inputs.version }} -DdevelopmentVersion=${{ github.event.inputs.nextVersion }}-SNAPSHOT
         env:
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           GPG_TTY: ""
@@ -74,16 +76,25 @@ jobs:
     name: Create GitHub Release
     runs-on: ubuntu-latest
     needs: deploy
+    permissions:
+      contents: write
     steps:
       - name: Git checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           fetch-tags: true
       - name: "Determine tag"
         run: "echo \"RELEASE_TAG=${{ github.event.inputs.version }}\" >> $GITHUB_ENV"
       - name: "Determine Previous tag"
         run: |
-          PREVIOUS_TAG=$(git tag --sort=-taggerdate | head -2 | tail -1)
+          # Nearest final release tag (X.Y.Z, no pre-release suffix) in the history of the release tag
+          PREVIOUS_TAG=$(git describe --tags --abbrev=0 \
+            --match '[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' "${RELEASE_TAG}^" || true)
+          if [ -z "$PREVIOUS_TAG" ]; then
+            echo "::error::No previous release tag found for $RELEASE_TAG"
+            exit 1
+          fi
           echo "PREVIOUS_TAG=$PREVIOUS_TAG" >> $GITHUB_ENV
       - name: "Determine Release Name"
         run: "echo \"RELEASE_NAME=LangChain4J CDI ${{ github.event.inputs.version }}\" >> $GITHUB_ENV"

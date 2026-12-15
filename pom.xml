@@ -386,7 +386,8 @@
                         <localCheckout>true</localCheckout>
                         <pushChanges>false</pushChanges>
                         <remoteTagging>false</remoteTagging>
-                        <preparationGoals>clean install</preparationGoals>
+                        <preparationGoals>spotless:apply clean install</preparationGoals>
+                        <completionGoals>spotless:apply</completionGoals>
                         <autoVersionSubmodules>true</autoVersionSubmodules>
                         <releaseProfiles>sign</releaseProfiles>
                         <useReleaseProfile>true</useReleaseProfile>
