@@ -6,31 +6,38 @@ layout: page
 
 # Decision Services
 
-Decision services are the primary integration point between LangChain4j and CDI. You declare a Java interface annotated with `@RegisterDecisionService`, and the CDI extension creates a proxy implementation that delegates to LangChain4j's `DecisionServices` builder.
+Decision services answer questions with a LangChain4j `DecisionModel` instead of a chat model: each answer comes with
+its probabilities. You declare a Java interface annotated with `@RegisterDecisionService`, and the CDI extension
+creates a proxy implementation that delegates to LangChain4j's `DecisionServices` builder.
 
-## Declaring an AI Service
+## Declaring a Decision Service
 
 ```java
 @RegisterDecisionService(
     decisionModelName = "#default"
 )
 public interface SupportDesk {
-	@Decide("Which intent best describes the user's request?")
-	Choice<Intent> classifyIntent(String ticketText);
 
-	@Decide("Is this customer message considered spam?")
-	boolean isSpam(String ticketText);
+    @Decide("Which intent best describes the user's request?")
+    Choice<Intent> classifyIntent(String ticketText);
+
+    @Decide("Is this customer message considered spam?")
+    boolean isSpam(String ticketText);
 }
 ```
 
 The proxy is registered as a CDI bean and can be injected into any CDI-managed bean.
 
+To use a decision as a step of an agentic system, declare it with `@RegisterDecisionAgent` instead: see
+[Decision Agents]({site.url('agents')}#decision-agents).
+
 ## Annotation Attributes
 
-| Attribute | Description |
-|-----------|-------------|
-| `decisionModelName` | Name of the `DecisionModel` CDI bean |
-| `thresholdProviderName` | Name of the `ThresholdProvider` CDI bean |
+| Attribute | Default | Description |
+|-----------|---------|-------------|
+| `scope` | `RequestScoped.class` | CDI scope of the decision service bean |
+| `decisionModelName` | `"#default"` | Name of the `DecisionModel` CDI bean |
+| `thresholdProviderName` | `""` | Name of the `ThresholdProvider` CDI bean, which gives the probability of "yes" from which a `boolean` answer is `true` (0.5 without one) |
 
 ## Name Resolution
 

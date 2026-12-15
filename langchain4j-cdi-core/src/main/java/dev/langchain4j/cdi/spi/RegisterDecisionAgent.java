@@ -136,8 +136,7 @@ public @interface RegisterDecisionAgent {
     String activationConditionName() default "";
 
     /**
-     * Description of the activation condition for Sets the condition under which this agent runs when it is invoked as
-     * a subagent of an agentic system, with a human-readable description used in logs, listeners and reports..
+     * Human-readable description of the activation condition, used in logs, listeners and reports.
      *
      * @return the activation condition description
      */

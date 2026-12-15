@@ -6,7 +6,7 @@ layout: page
 
 # Agent Orchestration
 
-LangChain4j CDI provides 12 per-topology stereotype annotations for wiring agents. Each annotation declares an agent with topology-specific behavior and shares a common set of attributes.
+LangChain4j CDI provides one stereotype annotation per agent topology. Each annotation declares an agent with topology-specific behavior; all but `@RegisterRegistryAgent` share a common set of attributes.
 
 ## Available Topologies
 
@@ -23,23 +23,27 @@ LangChain4j CDI provides 12 per-topology stereotype annotations for wiring agent
 | `@RegisterA2AAgent` | Agent-to-Agent protocol integration |
 | `@RegisterMcpClientAgent` | MCP client consuming external servers |
 | `@RegisterHumanInTheLoopAgent` | Human approval in agent flow |
-| `@RegisterDecisionAgent` | Decision agent execution |
+| `@RegisterDecisionAgent` | Single call to a `DecisionModel`, see [Decision Agents](#decision-agents) |
 | `@RegisterRegistryAgent` | Agent taken already built from the LangChain4j `AgentsRegistry` |
 
 ## Common Attributes
 
-All 11 topologies share these attributes:
+Every topology except Registry, whose annotation only has `scope`, `name` and `registryName`, shares these
+attributes:
 
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `scope` | `Class<? extends Annotation>` | `ApplicationScoped.class` | CDI scope |
-| `name` | `String` | `""` | Agent name |
+| `name` | `String` | `""` | Agent name, also the CDI bean name with which another agent lists it in `subAgentNames` |
 | `description` | `String` | `""` | Agent description |
 | `outputKey` | `String` | `""` | Key for storing output in `AgenticScope` |
 | `typedOutputKey` | `Class<? extends TypedKey<?>>` | `Agent.NoTypedKey.class` | Type-safe output key |
 | `optional` | `boolean` | `false` | Skip silently when arguments are missing |
-| `summarizedContext` | `String[]` | `{}` | Agent names whose context to summarize and inject into the prompt. Used only by a Simple agent with an `@Agent` method; deprecated on the other topologies, where it is ignored with a warning |
+| `summarizedContext` | `String[]` | `{}` | Agent names whose context to summarize and inject into the prompt. Used only by a Simple agent with an `@Agent` method; deprecated on the other topologies, where it is ignored with a warning. Not on Decision agents |
 | `agentListenerName` | `String` | `""` | CDI bean name of an `AgentListener` |
+
+`async` (`boolean`, default `false`) runs the agent asynchronously when it is invoked as a sub-agent. It is available
+on Simple, A2A, MCP client, human-in-the-loop and Decision agents.
 
 ## Hook Attributes
 
@@ -50,6 +54,36 @@ Some topologies support callback hooks resolved as CDI beans by name:
 | `errorHandlerName` | `Function<ErrorContext, ErrorRecoveryResult>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor |
 | `outputProviderName` | `Function<AgenticScope, Object>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor |
 | `beforeCallName` | `Consumer<AgenticScope>` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor |
+
+## Topology Attributes
+
+Each topology also has attributes of its own. The composed topologies (Sequence, Loop, Parallel, ParallelMapper,
+Conditional, Planner, Supervisor) list their sub-agents by CDI bean name in `subAgentNames`.
+
+| Topology | Attribute | Default | Description |
+|----------|-----------|---------|-------------|
+| Simple | `chatModelName`, `streamingChatModelName`, `chatMemoryName`, `chatMemoryProviderName`, `contentRetrieverName`, `retrievalAugmentorName`, guardrails | | As on `@RegisterAIService`, see [AI Services]({site.url('ai-services')}) |
+| Simple | `tools`, `toolNames`, `toolProviderName` | | Tool classes, tool beans by CDI name, and a tool provider; all are applied together. See [Simple Agent Tool Options](#simple-agent-tool-options) |
+| Loop | `maxIterations` | `10` | Maximum number of iterations |
+| Loop | `exitConditionName` | `""` | CDI bean name of a `Predicate<AgenticScope>` or `BiPredicate<AgenticScope, Integer>` that ends the loop early |
+| Loop | `exitConditionDescription` | `""` | Description of the exit condition |
+| Loop | `testAfterEachIteration` | `false` | When `true`, the exit condition is tested only at the end of each iteration; by default it is tested after each sub-agent |
+| ParallelMapper | `itemsKey` | required | Key of the `AgenticScope` holding the list of items; the first entry of `subAgentNames` is applied to each item |
+| Conditional | `conditionNames`, `conditionDescriptions`, `otherwiseSubAgentName` | | Routing conditions, see [Example: Conditional Agent](#example-conditional-agent) |
+| Planner | `plannerName` | `""` | CDI bean name of the `Planner`; when blank, the interface must declare a `@PlannerSupplier` method |
+| Supervisor | `chatModelName` | `"#default"` | CDI bean name of the chat model of the supervisor |
+| Supervisor | `chatMemoryProviderName` | `""` | CDI bean name of the chat memory provider of the supervisor |
+| Supervisor | `maxAgentsInvocations` | `10` | Maximum number of sub-agent invocations |
+| Supervisor | `supervisorContext` | `""` | Additional context added to the prompt of the supervisor |
+| Supervisor | `supervisorContextStrategy` | `CHAT_MEMORY` | What the supervisor knows of its sub-agents: `CHAT_MEMORY`, `SUMMARIZATION` or `CHAT_MEMORY_AND_SUMMARIZATION` |
+| Supervisor | `supervisorResponseStrategy` | `LAST` | What the supervisor returns: `LAST` (the response of the last sub-agent), `SUMMARY` (a summary of the interaction) or `SCORED` (the better of the two, scored by the LLM) |
+| A2A | `a2aServerUrl` | required | URL of the remote A2A server, see [A2A Agent Options](#a2a-agent-options) |
+| MCP client | `mcpClientName` | required | CDI bean name of the MCP client |
+| MCP client | `mcpToolName` | required | Name of the tool of the MCP server that the agent invokes |
+| MCP client | `mcpInputKeys` | `{}` | Keys of the `AgenticScope` passed as the arguments of the tool |
+| Human-in-the-loop | `askUser` | `""` | Name of the static method of the interface, taking an `AgenticScope` and returning a `String`, that asks the user; when blank, the only such method is used |
+| Decision | `decisionModelName`, `thresholdProviderName`, `threshold`, `requestParametersName` | | See [Decision Agents](#decision-agents) |
+| Registry | `registryName` | required | Name of the agent in the `AgentsRegistry`, see [Registry Agents](#registry-agents) |
 
 ## Non-AI Agents
 
@@ -107,6 +141,47 @@ annotation has no such attributes. Creation fails when the registry has no agent
 be used as a sub-agent: calling a method of the interface directly works only if the registered agent implements
 that interface.
 
+## Decision Agents
+
+`@RegisterDecisionAgent` declares an agent whose implementation is a single call to a LangChain4j `DecisionModel`
+instead of a chat model. Its interface is a [decision service]({site.url('decision-services')}) interface: the method
+carries `@Decide`, and its arguments are read from the `AgenticScope` with `@V`.
+
+```java
+@RegisterDecisionAgent(
+    name = "spamFilter",
+    description = "Checks whether a message is spam",
+    outputKey = "spam",
+    threshold = 0.8
+)
+public interface SpamFilter {
+
+    @Decide("Is this message spam?")
+    boolean isSpam(@V("message") String message);
+}
+
+@RegisterSequenceAgent(subAgentNames = {"spamFilter", "replier"}, outputKey = "reply")
+public interface MailAgent {
+    String handle(@V("message") String message);
+}
+```
+
+The return type sets the questions asked to the model: `boolean`, an enum, `YesNoAnswer`, `Choice<E>`, `Scale<E>`, or
+an object whose fields are of those types, optionally wrapped in `DecisionResult`. The answer is written as it is to
+the output key, with its probabilities, so that activation conditions, exit conditions and the agents that follow can
+read it. A decision agent has no chat memory, tools, retrieval or guardrails, and its method cannot return a
+`CompletableFuture`: use `async` instead.
+
+| Attribute | Default | Description |
+|-----------|---------|-------------|
+| `decisionModelName` | `"#default"` | CDI bean name of the `DecisionModel`. When blank, a `@DecisionModelSupplier` method, on the interface or on a [helper bean](#helper-beans), must supply it |
+| `threshold` | unset (0.5) | Probability of "yes" from which a `boolean` answer is `true`, between 0 and 1. Thresholds are specific to a decision model and to its version |
+| `thresholdProviderName` | `""` | CDI bean name of a `ThresholdProvider`, instead of a fixed `threshold`; setting both fails the creation of the agent |
+| `requestParametersName` | `""` | CDI bean name of the `DecisionRequestParameters` sent to the decision model |
+
+Decision agents also take `async`, `helperNames` and the activation condition attributes. They have no
+`summarizedContext`.
+
 ## Activation Conditions
 
 An activation condition decides whether an agent runs when it is invoked as a sub-agent; when it is false the agent
@@ -127,6 +202,10 @@ public interface ApprovalAgent {
 ```
 
 ## Simple Agent Tool Options
+
+The tools of a simple agent come from `tools` (tool classes, taken from the CDI container when they are beans),
+`toolNames` (CDI bean names of tool objects, which `@RegisterAIService` does not have), `toolProviderName` and
+`toolProviderNames`. All of them are applied together; a tool name declared twice makes LangChain4j fail at runtime.
 
 `@RegisterSimpleAgent` also controls how its tools are called, with or without an `@Agent` method, with the same
 attributes as `@RegisterAIService`:

@@ -157,9 +157,11 @@ public @interface RegisterLoopAgent {
     String exitConditionDescription() default "";
 
     /**
-     * Whether the exit condition should be tested after each iteration rather than only at the end.
+     * Whether the exit condition is tested only at the end of each iteration. By default it is tested after each
+     * sub-agent, so the loop can stop in the middle of an iteration; when {@code true}, every sub-agent of an iteration
+     * runs before the condition is tested.
      *
-     * @return true to test the exit condition after each iteration
+     * @return true to test the exit condition only at the end of each iteration
      */
     boolean testAfterEachIteration() default false;
 

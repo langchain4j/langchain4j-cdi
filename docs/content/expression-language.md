@@ -21,7 +21,7 @@ Expressions can be used in **any annotation attribute** that resolves a bean nam
 
 - **AI Service attributes** -- `chatModelName`, `streamingChatModelName`, `toolProviderName`, `chatMemoryName`, `chatMemoryProviderName`, `contentRetrieverName`, `retrievalAugmentorName`
 - **Agent attributes** -- `name`, `description`, `outputKey`, `subAgentNames`, `chatModelName`, `agentListenerName`, `errorHandlerName`, `outputProviderName`, `beforeCallName`, and all other `*Name` attributes
-- **Agent topology-specific attributes** -- `supervisorPromptName`, `exitConditionName`, `a2aServerUrl`, `mcpClientName`, `mcpToolNames`, `plannerName`, etc.
+- **Agent topology-specific attributes** -- `exitConditionName`, `itemsKey`, `a2aServerUrl`, `mcpClientName`, `mcpToolName`, `plannerName`, `registryName`, etc.
 
 ## Jakarta EL Expressions
 
