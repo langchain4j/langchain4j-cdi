@@ -18,7 +18,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>dev.langchain4j.cdi</groupId>
     <artifactId>langchain4j-cdi-parent</artifactId>
-    <version>1.6.0</version>
+    <version>1.6.1-SNAPSHOT</version>
 
     <packaging>pom</packaging>
     <name>LangChain4J CDI Parent POM</name>
@@ -55,7 +55,7 @@
     <scm>
         <connection>scm:git:git://github.com/langchain4j/langchain4j-cdi.git</connection>
         <developerConnection>scm:git:git@github.com:langchain4j/langchain4j-cdi.git</developerConnection>
-        <tag>1.6.0</tag>
+        <tag>HEAD</tag>
         <url>https://github.com/langchain4j/langchain4j-cdi</url>
     </scm>
 
@@ -66,7 +66,7 @@
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <project.build.outputTimestamp>2026-12-15T07:44:18Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-15T07:49:45Z</project.build.outputTimestamp>
 
         <dev.langchain4j.version>1.25.0</dev.langchain4j.version>
         <dev.langchain4j.agentic.version>1.25.0-beta35</dev.langchain4j.agentic.version>
