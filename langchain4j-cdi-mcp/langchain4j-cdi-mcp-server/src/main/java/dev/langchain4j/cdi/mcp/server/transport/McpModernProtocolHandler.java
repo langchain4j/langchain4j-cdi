@@ -239,7 +239,16 @@ public class McpModernProtocolHandler {
         requireType(id, params, "inputResponses", JsonValue.ValueType.OBJECT);
     }
 
-    private static void requireType(Object id, JsonObject object, String key, JsonValue.ValueType expected) {
+    /**
+     * Rejects a parameter whose JSON type is not the expected one, answering {@code -32602 Invalid params}. Shared with
+     * the 2025-03-26 path so both eras reject the same malformed parameters the same way.
+     *
+     * @param id the request id
+     * @param object the JSON object holding the parameter
+     * @param key the parameter name
+     * @param expected the JSON type the parameter must have when present
+     */
+    static void requireType(Object id, JsonObject object, String key, JsonValue.ValueType expected) {
         JsonValue value = object.get(key);
         if (value != null && value.getValueType() != expected) {
             throw McpProtocolErrors.invalidParams(

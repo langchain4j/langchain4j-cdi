@@ -30,6 +30,10 @@ import org.junit.jupiter.api.Test;
  *
  * <p>{@link McpFeatureService} is real here rather than a mock, because the failure being guarded against happens
  * inside it, while it reads {@code params}.
+ *
+ * <p>{@code resources/subscribe}, {@code resources/unsubscribe} and {@code logging/setLevel} exist only on the
+ * 2025-03-26 path, so {@link McpModernProtocolHandler#validateParams} does not know them: their parameter types are
+ * checked by the legacy handler itself.
  */
 class McpLegacyProtocolHandlerParamValidationTest {
 
@@ -91,6 +95,24 @@ class McpLegacyProtocolHandlerParamValidationTest {
     void aCompletionWithANonObjectRefIsInvalidParams() {
         assertInvalidParams(
                 request(10, "completion/complete", Json.createObjectBuilder().add("ref", "ref/prompt")), "'ref'");
+    }
+
+    @Test
+    void aResourcesSubscribeWithANonStringUriIsInvalidParams() {
+        assertInvalidParams(
+                request(12, "resources/subscribe", Json.createObjectBuilder().add("uri", 42)), "'uri'");
+    }
+
+    @Test
+    void aResourcesUnsubscribeWithANonStringUriIsInvalidParams() {
+        assertInvalidParams(
+                request(13, "resources/unsubscribe", Json.createObjectBuilder().add("uri", 42)), "'uri'");
+    }
+
+    @Test
+    void aLoggingSetLevelWithANonStringLevelIsInvalidParams() {
+        assertInvalidParams(
+                request(14, "logging/setLevel", Json.createObjectBuilder().add("level", 42)), "'level'");
     }
 
     @Test
