@@ -169,7 +169,7 @@ public class McpBeanInvoker {
             // container.
             throw mapInvocationException(requestId, method, e);
         } catch (IllegalAccessException e) {
-            throw new McpException(requestId, McpErrorCode.INTERNAL_ERROR, "Invocation failed: " + method.getName(), e);
+            throw mapInvocationException(requestId, method, e);
         } finally {
             creationalCtx.release();
         }

@@ -18,6 +18,7 @@ import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.json.JsonValue;
 import java.lang.reflect.Method;
 import java.lang.reflect.Type;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -32,11 +33,12 @@ import org.junit.jupiter.api.Test;
 class McpBeanInvokerFailureTest {
 
     McpBeanInvoker invoker;
+    BeanManager beanManager;
 
     @BeforeEach
     @SuppressWarnings({"unchecked", "rawtypes"})
     void setup() {
-        BeanManager beanManager = mock(BeanManager.class);
+        beanManager = mock(BeanManager.class);
         Bean<Object> bean = (Bean<Object>) mock(Bean.class);
         when(beanManager.getBeans(any(Type.class))).thenReturn((Set) Set.of(bean));
         when(beanManager.resolve(anySet())).thenReturn((Bean) bean);
@@ -69,6 +71,23 @@ class McpBeanInvokerFailureTest {
 
         assertThat(error.getErrorCode()).isEqualTo(McpErrorCode.INTERNAL_ERROR);
         assertThat(error.getCause()).isInstanceOf(IllegalStateException.class).hasMessage(FailingTool.FAILURE_MESSAGE);
+    }
+
+    @Test
+    void reflectionPathMapsAnIllegalAccessExceptionLikeAnyInvocationFailure() throws Exception {
+        // An implementation class of the JDK that is not public: Method.invoke from another package cannot access it.
+        Object list = Collections.emptyList();
+        Method inaccessible = list.getClass().getMethod("size");
+        when(beanManager.getReference(any(), any(), any())).thenReturn(list);
+
+        McpException error = catchThrowableOfType(
+                () -> invoker.invoke(8, list.getClass(), inaccessible, JsonValue.EMPTY_JSON_OBJECT),
+                McpException.class);
+
+        assertThat(error.getErrorCode()).isEqualTo(McpErrorCode.INTERNAL_ERROR);
+        assertThat(error.getMessage()).isEqualTo("Tool execution failed");
+        assertThat(error.getRequestId()).isEqualTo(8);
+        assertThat(error.getCause()).isInstanceOf(IllegalAccessException.class);
     }
 
     private McpException invokeFailingTool() throws Exception {
