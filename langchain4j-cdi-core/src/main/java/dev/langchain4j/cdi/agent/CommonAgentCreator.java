@@ -39,6 +39,7 @@ import dev.langchain4j.agentic.workflow.LoopAgentService;
 import dev.langchain4j.agentic.workflow.ParallelAgentService;
 import dev.langchain4j.agentic.workflow.ParallelMapperService;
 import dev.langchain4j.agentic.workflow.SequentialAgentService;
+import dev.langchain4j.cdi.agent.spi.SubAgentExecutorProvider;
 import dev.langchain4j.cdi.aiservice.AiServiceSettings;
 import dev.langchain4j.cdi.aiservice.CdiLookupHelper;
 import dev.langchain4j.cdi.spi.RegisterA2AAgent;
@@ -92,8 +93,13 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.concurrent.Executor;
@@ -1422,7 +1428,7 @@ public class CommonAgentCreator {
             }
             Instance<Object> beanInstance = lookup.select(Object.class, NamedLiteral.of(name));
             if (beanInstance.isResolvable()) {
-                subAgents.add(toAgentExecutor(beanInstance.get(), name));
+                subAgents.add(toAgentExecutor(beanInstance.get(), name, lookup));
             } else {
                 LOGGER.log(Level.WARNING, "Sub-agent ''{0}'' is not resolvable, skipping", name);
             }
@@ -1462,7 +1468,7 @@ public class CommonAgentCreator {
      * @return an {@link AgentExecutor} wrapping the given bean
      */
     public static Object toAgentExecutor(Object bean) {
-        return toAgentExecutor(bean, null);
+        return toAgentExecutor(bean, null, null);
     }
 
     /**
@@ -1470,8 +1476,13 @@ public class CommonAgentCreator {
      * fallback when Weld's proxy class hierarchy does not expose the original agent interface. This fallback is
      * necessary on WildFly/Weld where the scope proxy class for an {@code @ApplicationScoped} synthetic bean may not
      * directly implement the user's annotated interface in its {@code getInterfaces()} chain.
+     *
+     * <p>A bean that is not a LangChain4j agent is first offered to the {@link SubAgentExecutorProvider}s: that is how
+     * a class annotated with {@code jakarta.ai.agent.Agent} runs as a sub-agent.
+     *
+     * @param lookup the CDI lookup given to the providers; {@code null} to use {@code CDI.current()}
      */
-    private static Object toAgentExecutor(Object bean, String beanName) {
+    private static Object toAgentExecutor(Object bean, String beanName, Instance<Object> lookup) {
         if (bean instanceof AgentExecutor) {
             return bean;
         }
@@ -1524,7 +1535,89 @@ public class CommonAgentCreator {
                     new Object[] {bean.getClass().getName(), target.getClass().getName()});
             return AgentUtil.agentToExecutor(target);
         }
+        List<SubAgentExecutorProvider> providers = SubAgentProviders.forCurrentClassLoader();
+        if (!providers.isEmpty()) {
+            SubAgentExecutorProvider.Candidate candidate =
+                    new SubAgentExecutorProvider.Candidate(bean, beanName, lookup != null ? lookup : currentLookup());
+            for (SubAgentExecutorProvider provider : providers) {
+                Optional<Object> subAgent;
+                try {
+                    subAgent = provider.subAgentFor(candidate);
+                } catch (LinkageError e) {
+                    // What the provider is for is not on the class path: the bean is not one of its agents
+                    LOGGER.log(
+                            Level.WARNING,
+                            e,
+                            () -> "Sub-agent provider " + provider.getClass().getName()
+                                    + " is ignored, a class it needs is missing");
+                    continue;
+                }
+                if (subAgent.isPresent()) {
+                    LOGGER.log(Level.FINE, "toAgentExecutor: bean class={0} handled by {1}", new Object[] {
+                        bean.getClass().getName(), provider.getClass().getName()
+                    });
+                    return AgentUtil.agentToExecutor(subAgent.get());
+                }
+            }
+        }
         return AgentUtil.agentToExecutor(bean);
+    }
+
+    /** @return the lookup of the running CDI container, {@code null} when there is none */
+    private static Instance<Object> currentLookup() {
+        try {
+            return CDI.current();
+        } catch (IllegalStateException e) {
+            return null;
+        }
+    }
+
+    /**
+     * The {@link SubAgentExecutorProvider}s that the caller can see. They are loaded each time, which happens once for
+     * each bean that is not a LangChain4j agent, when a topology is created: on a server where this module is shared,
+     * each application then gets providers that see its own classes, and none is kept after the application is gone.
+     */
+    private static final class SubAgentProviders {
+
+        private SubAgentProviders() {}
+
+        /** @return the providers that the context class loader of the thread and the one of this class can see */
+        static List<SubAgentExecutorProvider> forCurrentClassLoader() {
+            return load(
+                    Thread.currentThread().getContextClassLoader(), SubAgentExecutorProvider.class.getClassLoader());
+        }
+
+        private static List<SubAgentExecutorProvider> load(ClassLoader first, ClassLoader second) {
+            Map<Class<?>, SubAgentExecutorProvider> providers = new LinkedHashMap<>();
+            addAll(providers, first);
+            if (second != first) {
+                addAll(providers, second);
+            }
+            return List.copyOf(providers.values());
+        }
+
+        /** A provider that cannot be loaded is left out, with a warning: the others, and plain beans, still work. */
+        private static void addAll(Map<Class<?>, SubAgentExecutorProvider> providers, ClassLoader classLoader) {
+            Iterator<SubAgentExecutorProvider> iterator;
+            try {
+                iterator = ServiceLoader.load(SubAgentExecutorProvider.class, classLoader)
+                        .iterator();
+            } catch (ServiceConfigurationError | LinkageError e) {
+                LOGGER.log(Level.WARNING, "The sub-agent providers cannot be listed", e);
+                return;
+            }
+            while (true) {
+                try {
+                    if (!iterator.hasNext()) {
+                        return;
+                    }
+                    SubAgentExecutorProvider provider = iterator.next();
+                    providers.putIfAbsent(provider.getClass(), provider);
+                } catch (ServiceConfigurationError | LinkageError e) {
+                    LOGGER.log(Level.WARNING, "A sub-agent provider cannot be loaded and is ignored", e);
+                }
+            }
+        }
     }
 
     /** The agent of the registry is already built: it is executed as it is, not through the bean. */

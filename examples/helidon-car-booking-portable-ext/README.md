@@ -24,7 +24,7 @@ Start the application with:
 ```
 
 This script will:
-1. Start Ollama (locally or via Docker/Podman)
+1. Use the Ollama that is already running, or start one (locally or via Docker/Podman)
 2. Pull the llama3.1 model if needed
 3. Build and start the Helidon application
 

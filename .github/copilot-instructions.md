@@ -97,7 +97,7 @@ Run these commands in sequence for first-time setup:
    ```bash
    ./runexample-quarkus.sh
    ```
-   This script sets up Ollama with Docker/Podman and runs the application.
+   This script uses the Ollama that is already running, or starts one (locally or with Docker/Podman), and runs the application.
 
 ### Other Examples
 

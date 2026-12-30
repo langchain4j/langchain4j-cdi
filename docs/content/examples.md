@@ -26,7 +26,7 @@ Hands-on workshops to learn LangChain4j CDI step by step:
 
 ## Sample Applications
 
-All examples demonstrate a car booking application with chat, fraud detection, and function calling.
+The car booking examples demonstrate an application with chat, fraud detection, and function calling. The [Jakarta Agentic AI](/jakarta-agentic-ai) examples are smaller: one agent and the REST resource that starts it.
 
 ### Recommended: Quarkus
 
@@ -51,6 +51,9 @@ Startup time is around 10 seconds with live reload support.
 | `liberty-car-booking` | Open Liberty | Portable |
 | `liberty-car-booking-mcp` | Open Liberty | Portable + MCP |
 | `car-booking-mcp` | - | MCP server demo |
+| `quarkus-jakarta-agent` | Quarkus | Build-compatible, Jakarta Agentic AI |
+| `wildfly-jakarta-agent` | WildFly | Portable, Jakarta Agentic AI |
+| `wildfly-jakarta-agent-pipeline` | WildFly | Portable, Jakarta Agentic AI running LangChain4j agents |
 
 ### Running an Example
 
@@ -69,7 +72,7 @@ mvn quarkus:dev
 
 3. Without an LLM provider (Ollama), endpoints return connection errors (expected behavior).
 
-4. With Ollama, use the provided setup scripts in the examples directory.
+4. With Ollama, use the script of the example (`run.sh`, `runexample-quarkus.sh` or `runexample-wildfly.sh`). It uses the Ollama that already runs on `localhost:11434` and leaves it running, or starts one, locally or with Docker/Podman. It pulls the `llama3.1` model if needed; the scripts read another name from `OLLAMA_MODEL`, which the configuration of the application must then name too.
 
 ### MCP Server Example
 

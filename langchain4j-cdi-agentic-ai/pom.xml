@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>dev.langchain4j.cdi</groupId>
+        <artifactId>langchain4j-cdi-parent</artifactId>
+        <version>1.6.1-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>langchain4j-cdi-agentic-ai</artifactId>
+    <packaging>pom</packaging>
+    <name>Langchain4J CDI: Jakarta Agentic AI</name>
+    <description>Implementation of Jakarta Agentic AI (jakarta.ai.agent) with LangChain4j as the LLM backend</description>
+
+    <modules>
+        <module>langchain4j-cdi-agentic-ai-core</module>
+        <module>langchain4j-cdi-agentic-ai-portable-ext</module>
+        <module>langchain4j-cdi-agentic-ai-build-compatible-ext</module>
+    </modules>
+
+    <profiles>
+        <profile>
+            <id>unpublished</id>
+            <activation>
+                <property>
+                    <name>performRelease</name>
+                    <value>!true</value>
+                </property>
+            </activation>
+            <modules>
+                <module>langchain4j-cdi-agentic-ai-tck</module>
+            </modules>
+        </profile>
+        <!-- The TCK on WildFly (a profile of the module above has the same id) and on Quarkus -->
+        <profile>
+            <id>agentic-tck</id>
+            <modules>
+                <module>langchain4j-cdi-agentic-ai-tck-quarkus</module>
+            </modules>
+        </profile>
+    </profiles>
+</project>

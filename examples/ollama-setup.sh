@@ -8,11 +8,40 @@ command_exists() {
     command -v "$1" >/dev/null 2>&1
 }
 
+# Where the examples find Ollama
+OLLAMA_URL="http://localhost:11434"
+
+# Function to check if an Ollama already answers, however it was started (locally, in a container, by another user)
+ollama_answers() {
+    command_exists curl && curl -fs -m 5 "${OLLAMA_URL}/api/version" >/dev/null 2>&1
+}
+
+# Function to pull $MODEL through the running Ollama, unless it has it
+ensure_model() {
+    if curl -fs -m 10 "${OLLAMA_URL}/api/show" -d "{\"model\": \"${MODEL}\"}" >/dev/null 2>&1; then
+        echo "The ${MODEL} model is available."
+        return 0
+    fi
+    echo "Pulling ${MODEL} model, this can take several minutes..."
+    # The status is 200 even when the pull fails: the last line of the answer tells
+    if ! curl -sS "${OLLAMA_URL}/api/pull" -d "{\"model\": \"${MODEL}\"}" | tail -n 1 | grep -q '"status":"success"'; then
+        echo "Error: the ${MODEL} model could not be pulled."
+        return 1
+    fi
+}
+
 # Function to setup Ollama and return variables
 setup_ollama() {
     local OLLAMA_PID=""
     local CONTAINER_PID=""
     local CONTAINER_ENGINE=""
+
+    # Use the Ollama that is running, if any. No variable is set, so cleanup_ollama leaves it running
+    if ollama_answers; then
+        echo "Using the Ollama that is already running at ${OLLAMA_URL}."
+        ensure_model
+        return
+    fi
 
     # Check if Ollama is installed locally
     if command_exists ollama; then
