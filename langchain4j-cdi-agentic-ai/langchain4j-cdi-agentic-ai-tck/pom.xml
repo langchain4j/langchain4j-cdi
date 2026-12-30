@@ -1,0 +1,296 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>dev.langchain4j.cdi</groupId>
+        <artifactId>langchain4j-cdi-agentic-ai</artifactId>
+        <version>1.6.1-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>langchain4j-cdi-agentic-ai-tck</artifactId>
+    <name>Langchain4J CDI: Jakarta Agentic AI TCK Runner</name>
+    <description>Runs the Jakarta Agentic AI TCK on Weld and WildFly. Never published.</description>
+
+    <properties>
+        <arquillian-jakarta.version>10.0.0.Final</arquillian-jakarta.version>
+        <arquillian.version>1.10.0.Final</arquillian.version>
+        <tck.implementation>langchain4j-cdi-agentic-ai-portable-ext</tck.implementation>
+        <arquillian-weld-embedded.version>3.0.2.Final</arquillian-weld-embedded.version>
+        <junit.version>5.12.2</junit.version>
+        <maven.deploy.skip>true</maven.deploy.skip>
+        <wildfly-arquillian.version>5.1.0.Final</wildfly-arquillian.version>
+        <wildfly.version>38.0.1.Final</wildfly.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- One JUnit version, whatever the TCK and Arquillian ask for -->
+            <dependency>
+                <groupId>org.junit</groupId>
+                <artifactId>junit-bom</artifactId>
+                <version>${junit.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.jboss.arquillian</groupId>
+                <artifactId>arquillian-bom</artifactId>
+                <version>${arquillian.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <!--
+            The implementation under test, and what the tests need beside the server: on the class path of an
+            embedded container, copied into the archives deployed to a server (see ImplementationLibraries).
+            These are the dependencies of scope compile, and nothing else is.
+            The portable extension by default; for the build-compatible one:
+            -Dtck.implementation=langchain4j-cdi-agentic-ai-build-compatible-ext
+        -->
+        <dependency>
+            <groupId>dev.langchain4j.cdi</groupId>
+            <artifactId>${tck.implementation}</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.agentic-ai</groupId>
+            <artifactId>jakarta.agentic-ai-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <version>3.27.7</version>
+        </dependency>
+
+        <!-- The tests -->
+        <dependency>
+            <groupId>jakarta.agentic-ai</groupId>
+            <artifactId>jakarta.agentic-ai-tck</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.platform</groupId>
+            <artifactId>jakarta.jakartaee-api</artifactId>
+            <version>${jakartaee-api.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.eclipse</groupId>
+            <artifactId>yasson</artifactId>
+            <version>3.0.5</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.jboss.arquillian.junit5</groupId>
+            <artifactId>arquillian-junit5-container</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- What sets up the model of the TCK, for langchain4j-cdi-agentic-ai-tck-quarkus -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>tck-runner</id>
+                        <goals>
+                            <goal>test-jar</goal>
+                        </goals>
+                        <configuration>
+                            <excludes>
+                                <!-- The configuration of the WildFly adapter -->
+                                <exclude>arquillian.xml</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- The tests are those of the TCK jar: this module has none of its own -->
+                    <dependenciesToScan>
+                        <dependency>jakarta.agentic-ai:jakarta.agentic-ai-tck</dependency>
+                    </dependenciesToScan>
+                    <includes>
+                        <include>**/*Tests.class</include>
+                        <include>**/*Test.class</include>
+                    </includes>
+                    <systemPropertyVariables>
+                        <!-- See EmbeddedContainerLifecycleMethods: Arquillian skips @BeforeEach with an embedded container -->
+                        <langchain4j.cdi.agenticai.tck.container>${tck.container}</langchain4j.cdi.agenticai.tck.container>
+                        <junit.jupiter.extensions.autodetection.enabled>true</junit.jupiter.extensions.autodetection.enabled>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <!-- Weld in the JVM of the tests, with the implementation on the class path. The default. -->
+        <profile>
+            <id>weld-embedded</id>
+            <activation>
+                <activeByDefault>true</activeByDefault>
+            </activation>
+            <properties>
+                <tck.container>embedded</tck.container>
+            </properties>
+            <dependencies>
+                <dependency>
+                    <groupId>org.jboss.arquillian.container</groupId>
+                    <artifactId>arquillian-weld-embedded</artifactId>
+                    <version>${arquillian-weld-embedded.version}</version>
+                    <scope>test</scope>
+                </dependency>
+                <dependency>
+                    <groupId>org.jboss.weld</groupId>
+                    <artifactId>weld-core-impl</artifactId>
+                    <scope>test</scope>
+                </dependency>
+                <!-- ValidationTests: a Jakarta Validation provider, which a server has -->
+                <dependency>
+                    <groupId>org.hibernate.validator</groupId>
+                    <artifactId>hibernate-validator</artifactId>
+                    <version>8.0.4.Final</version>
+                    <scope>test</scope>
+                </dependency>
+                <dependency>
+                    <groupId>org.glassfish.expressly</groupId>
+                    <artifactId>expressly</artifactId>
+                    <version>5.0.0</version>
+                    <scope>test</scope>
+                </dependency>
+                <!--
+                    What runs a build-compatible extension on Weld. The embedded container brings an early version
+                    of it, which does not work with this Weld.
+                -->
+                <dependency>
+                    <groupId>org.jboss.weld</groupId>
+                    <artifactId>weld-lite-extension-translator</artifactId>
+                    <version>${version.weld}</version>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+
+        <!--
+            A WildFly that Arquillian starts and stops, the tests running inside it: mvn verify -Pagentic-tck.
+            The implementation is not part of the server: it is added to WEB-INF/lib of each test archive.
+        -->
+        <profile>
+            <id>agentic-tck</id>
+            <properties>
+                <tck.container>server</tck.container>
+                <tck.libraries>${project.build.directory}/implementation-libs</tck.libraries>
+            </properties>
+            <dependencies>
+                <dependency>
+                    <groupId>org.jboss.arquillian.protocol</groupId>
+                    <artifactId>arquillian-protocol-servlet-jakarta</artifactId>
+                    <version>${arquillian-jakarta.version}</version>
+                    <scope>test</scope>
+                </dependency>
+                <dependency>
+                    <groupId>org.wildfly.arquillian</groupId>
+                    <artifactId>wildfly-arquillian-container-managed</artifactId>
+                    <version>${wildfly-arquillian.version}</version>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
+            <build>
+                <testResources>
+                    <testResource>
+                        <directory>src/test/resources</directory>
+                    </testResource>
+                    <testResource>
+                        <directory>src/test/resources-wildfly</directory>
+                    </testResource>
+                </testResources>
+                <plugins>
+                    <!-- The jars of an earlier run, of the other extension perhaps, do not go into the archives -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-clean-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>clean-implementation</id>
+                                <goals>
+                                    <goal>clean</goal>
+                                </goals>
+                                <phase>initialize</phase>
+                                <configuration>
+                                    <excludeDefaultDirectories>true</excludeDefaultDirectories>
+                                    <filesets>
+                                        <fileset>
+                                            <directory>${tck.libraries}</directory>
+                                        </fileset>
+                                    </filesets>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-dependency-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>unpack-wildfly</id>
+                                <goals>
+                                    <goal>unpack</goal>
+                                </goals>
+                                <phase>process-test-classes</phase>
+                                <configuration>
+                                    <artifactItems>
+                                        <artifactItem>
+                                            <groupId>org.wildfly</groupId>
+                                            <artifactId>wildfly-dist</artifactId>
+                                            <version>${wildfly.version}</version>
+                                            <type>zip</type>
+                                            <overWrite>false</overWrite>
+                                            <outputDirectory>${project.build.directory}</outputDirectory>
+                                        </artifactItem>
+                                    </artifactItems>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>copy-implementation</id>
+                                <goals>
+                                    <goal>copy-dependencies</goal>
+                                </goals>
+                                <phase>process-test-classes</phase>
+                                <configuration>
+                                    <includeScope>runtime</includeScope>
+                                    <outputDirectory>${tck.libraries}</outputDirectory>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <systemPropertyVariables>
+                                <jboss.home>${project.build.directory}/wildfly-${wildfly.version}</jboss.home>
+                                <module.path>${project.build.directory}/wildfly-${wildfly.version}/modules</module.path>
+                                <langchain4j.cdi.agenticai.tck.libraries>${tck.libraries}</langchain4j.cdi.agenticai.tck.libraries>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>

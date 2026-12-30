@@ -7,6 +7,12 @@
 
         <feature>cdi</feature>
 
+        <!-- For the agents of Jakarta Agentic AI: objects read from the answers of the model, validated parameters -->
+        <feature>jsonb-3.0</feature>
+        <feature>beanValidation-3.0</feature>
+        <!-- The threads of asynchronous observers get the context of the application, which the validator needs; also the managed executor an event can be fired with -->
+        <feature>concurrent-3.0</feature>
+
         <!--Enable the following features to run tests with Arquillian managed container-->
         <feature>servlet</feature>
 

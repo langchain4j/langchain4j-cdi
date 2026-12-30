@@ -123,6 +123,20 @@
             <groupId>dev.langchain4j</groupId>
             <artifactId>langchain4j-agentic</artifactId>
         </dependency>
+        <!--
+            Jakarta Agentic AI, for AgentSuiteArquillianTest. Provided, so that the other test archives do not get
+            them: that test adds the jars to its own archive.
+        -->
+        <dependency>
+            <groupId>dev.langchain4j.cdi</groupId>
+            <artifactId>langchain4j-cdi-agentic-ai-portable-ext</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.agentic-ai</groupId>
+            <artifactId>jakarta.agentic-ai-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
 
         <!-- LangChain4j -->
         <dependency>

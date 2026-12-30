@@ -26,5 +26,19 @@
             <groupId>dev.langchain4j</groupId>
             <artifactId>langchain4j-agentic</artifactId>
         </dependency>
+        <!--
+            For the Jakarta Agentic AI scenarios (package agentsuite). Provided: each runtime brings the extension
+            that suits it, and the archives of the Jakarta EE servers are given these jars by their test.
+        -->
+        <dependency>
+            <groupId>dev.langchain4j.cdi</groupId>
+            <artifactId>langchain4j-cdi-agentic-ai-core</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.agentic-ai</groupId>
+            <artifactId>jakarta.agentic-ai-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
     </dependencies>
 </project>

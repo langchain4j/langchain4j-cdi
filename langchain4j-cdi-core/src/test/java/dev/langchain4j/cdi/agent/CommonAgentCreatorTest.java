@@ -240,6 +240,12 @@ class CommonAgentCreatorTest {
 
     // --- Test interfaces for composed topologies ---
     @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
+    @RegisterSequenceAgent(subAgentNames = "foreignStep", outputKey = "shouted")
+    interface ForeignStepSequence {
+
+        String process(@V("input") String input);
+    }
+
     @RegisterSequenceAgent(subAgentNames = {"stepA", "stepB"})
     interface SequenceOrchestrator {
 
@@ -907,6 +913,50 @@ class CommonAgentCreatorTest {
 
         SequenceOrchestrator agent = CommonAgentCreator.create(lookup, SequenceOrchestrator.class);
         assertNotNull(agent);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void create_sequenceTopology_runsABeanThatASubAgentProviderHandles() {
+        Instance<Object> lookup = prepareLookups();
+        TestSubAgentExecutorProvider.ForeignAgent foreign = new TestSubAgentExecutorProvider.ForeignAgent();
+        Instance<Object> beanInstance = mock(Instance.class);
+        when(lookup.select(Object.class, NamedLiteral.of("foreignStep"))).thenReturn(beanInstance);
+        when(beanInstance.isResolvable()).thenReturn(true);
+        when(beanInstance.get()).thenReturn(foreign);
+
+        ForeignStepSequence agent = CommonAgentCreator.create(lookup, ForeignStepSequence.class);
+
+        assertEquals("HELLO", agent.process("hello"));
+        assertSame(lookup, foreign.lookup);
+        assertEquals("foreignStep", foreign.beanName);
+    }
+
+    @Test
+    void toAgentExecutor_beanOfASubAgentProvider_returnsAgentExecutor() {
+        TestSubAgentExecutorProvider.ForeignAgent foreign = new TestSubAgentExecutorProvider.ForeignAgent();
+
+        Object result = CommonAgentCreator.toAgentExecutor(foreign);
+
+        assertInstanceOf(AgentExecutor.class, result);
+        assertEquals("foreign", ((AgentExecutor) result).agentInvoker().name());
+        // Converted on its own, the bean has no name
+        assertNull(foreign.beanName);
+    }
+
+    @Test
+    void toAgentExecutor_providerThatCannotBeLoadedOrFails_isIgnored() {
+        // The services file also lists a provider that cannot be created: the one after it still works
+        assertInstanceOf(
+                AgentExecutor.class,
+                CommonAgentCreator.toAgentExecutor(new TestSubAgentExecutorProvider.ForeignAgent()));
+
+        // A provider that lacks a class is passed over: the bean is then handled as any bean, and LangChain4j refuses
+        // this one, which has no agent method
+        Throwable thrown = assertThrows(
+                Throwable.class,
+                () -> CommonAgentCreator.toAgentExecutor(new TestSubAgentExecutorProvider.UnloadableAgent()));
+        assertFalse(thrown instanceof LinkageError, () -> "unexpected " + thrown);
     }
 
     // =========================================================================

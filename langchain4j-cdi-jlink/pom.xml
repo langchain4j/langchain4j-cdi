@@ -29,14 +29,14 @@
         <module-path.consumer.src>${project.basedir}/src/module-path-consumer/java</module-path.consumer.src>
         <module-path.consumer.out>${project.build.directory}/module-path-consumer-classes</module-path.consumer.out>
         <!-- First-party roots that must resolve on the strict module path (mirrors JAVA_MODULE.md). -->
-        <module-path.roots>dev.langchain4j.cdi.core,dev.langchain4j.cdi.portable,dev.langchain4j.cdi.el,dev.langchain4j.cdi.mp.config,dev.langchain4j.cdi.mp.faulttolerance,dev.langchain4j.cdi.mp.telemetry,dev.langchain4j.cdi.mcp.server,dev.langchain4j.cdi.mcp.portable</module-path.roots>
+        <module-path.roots>dev.langchain4j.cdi.core,dev.langchain4j.cdi.portable,dev.langchain4j.cdi.el,dev.langchain4j.cdi.mp.config,dev.langchain4j.cdi.mp.faulttolerance,dev.langchain4j.cdi.mp.telemetry,dev.langchain4j.cdi.mcp.server,dev.langchain4j.cdi.mcp.portable,dev.langchain4j.cdi.agenticai,dev.langchain4j.cdi.agenticai.portable</module-path.roots>
     </properties>
 
     <!--
         The module-path-friendly first-party set (traditional-server / jlink target). Excludes:
           - langchain4j-cdi-a2a          : automatic module only (upstream a2a-sdk package split),
-          - langchain4j-cdi-build-compatible-ext : targets Quarkus/Helidon class-path builds, not the module path
-            (it is split-free with core and would resolve fine; it is simply not part of the jlink target).
+          - langchain4j-cdi-build-compatible-ext and langchain4j-cdi-agentic-ai-build-compatible-ext : target
+            Quarkus/Helidon class-path builds, not the module path (they are split-free with core and would resolve fine; they are simply not part of the jlink target).
     -->
     <dependencies>
         <!--
@@ -121,6 +121,14 @@
             <groupId>dev.langchain4j.cdi</groupId>
             <artifactId>langchain4j-cdi-mcp-portable-ext</artifactId>
         </dependency>
+        <dependency>
+            <groupId>dev.langchain4j.cdi</groupId>
+            <artifactId>langchain4j-cdi-agentic-ai-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>dev.langchain4j.cdi</groupId>
+            <artifactId>langchain4j-cdi-agentic-ai-portable-ext</artifactId>
+        </dependency>
     </dependencies>
 
     <build>
@@ -166,7 +174,7 @@
                             <licenseMerges>
                                 <licenseMerge>Apache License, Version 2.0|The Apache Software License, Version 2.0|Apache 2.0|Apache 2|Apache License 2.0|Apache-2.0|The Apache License, Version 2.0</licenseMerge>
                                 <licenseMerge>MIT License|The MIT License|MIT</licenseMerge>
-                                <licenseMerge>Eclipse Public License - v 2.0|EPL 2.0|Eclipse Public License v2.0|EPL-2.0</licenseMerge>
+                                <licenseMerge>Eclipse Public License - v 2.0|Eclipse Public License 2.0|EPL 2.0|Eclipse Public License v2.0|EPL-2.0</licenseMerge>
                                 <licenseMerge>Eclipse Public License - v 1.0|EPL 1.0|EPL-1.0</licenseMerge>
                                 <licenseMerge>BSD-3-Clause|The BSD 3-Clause License|BSD 3-Clause</licenseMerge>
                             </licenseMerges>
@@ -314,8 +322,9 @@
                         'open module', reflection keeps working at runtime even when a package is not exported, so a
                         missing 'exports' is invisible to the class-path integration suites and to (3) alike. This step
                         compiles src/module-path-consumer — a stand-in application that touches exactly the types
-                        langchain4j-cdi-mcp/README.md documents as user-facing — on the same strict module path. A
-                        package that is used but not exported fails here with "package ... is not visible".
+                        langchain4j-cdi-mcp/README.md and docs/content/jakarta-agentic-ai.md document as user-facing —
+                        on the same strict module path. A package that is used but not exported fails here with
+                        "package ... is not visible".
                     -->
                     <execution>
                         <id>verify-module-path-consumer-compiles</id>
@@ -335,6 +344,8 @@
                                 <argument>${module-path.consumer.src}/module-info.java</argument>
                                 <argument>${module-path.consumer.src}/dev/langchain4j/cdi/mcp/modulepathconsumer/DocumentedMcpApiConsumer.java</argument>
                                 <argument>${module-path.consumer.src}/dev/langchain4j/cdi/mcp/modulepathconsumer/McpServerSpiBinding.java</argument>
+                                <argument>${module-path.consumer.src}/dev/langchain4j/cdi/mcp/modulepathconsumer/DocumentedAgenticAiApiConsumer.java</argument>
+                                <argument>${module-path.consumer.src}/dev/langchain4j/cdi/mcp/modulepathconsumer/AgenticAiServiceBinding.java</argument>
                             </arguments>
                         </configuration>
                     </execution>
@@ -358,6 +369,22 @@
                                 <argument>--module-path=${module-path.consumer.out}${path.separator}${module-path.patched}${path.separator}${module-path.deps}</argument>
                                 <argument>--module</argument>
                                 <argument>dev.langchain4j.cdi.mcp.modulepathconsumer/dev.langchain4j.cdi.mcp.modulepathconsumer.McpServerSpiBinding</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                    <!-- The same for the Jakarta Agentic AI modules: the CDI extension and the sub-agent provider. -->
+                    <execution>
+                        <id>verify-module-path-agentic-ai-service-binding</id>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <phase>verify</phase>
+                        <configuration>
+                            <executable>${java.home}/bin/java</executable>
+                            <arguments>
+                                <argument>--module-path=${module-path.consumer.out}${path.separator}${module-path.patched}${path.separator}${module-path.deps}</argument>
+                                <argument>--module</argument>
+                                <argument>dev.langchain4j.cdi.mcp.modulepathconsumer/dev.langchain4j.cdi.mcp.modulepathconsumer.AgenticAiServiceBinding</argument>
                             </arguments>
                         </configuration>
                     </execution>

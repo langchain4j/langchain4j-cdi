@@ -50,6 +50,7 @@
         <module>langchain4j-cdi-el</module>
         <module>langchain4j-cdi-mp</module>
         <module>langchain4j-cdi-mcp</module>
+        <module>langchain4j-cdi-agentic-ai</module>
     </modules>
 
     <scm>
@@ -75,6 +76,7 @@
         <jakartaee-api.version>10.0.0</jakartaee-api.version>
         <jakarta.enterprise.cdi-api.version>4.0.1</jakarta.enterprise.cdi-api.version>
         <org.mcpjava.version>1.1.0</org.mcpjava.version>
+        <jakarta.agentic-ai.version>1.0.0-RC1</jakarta.agentic-ai.version>
 
         <version.asm>9.7</version.asm>
         <weld-junit5.version>4.0.6.Final</weld-junit5.version>
@@ -223,6 +225,33 @@
                 <version>3.8.1</version>
                 <scope>test</scope>
             </dependency>
+            <!-- Jakarta Agentic AI -->
+            <dependency>
+                <groupId>jakarta.agentic-ai</groupId>
+                <artifactId>jakarta.agentic-ai-api</artifactId>
+                <version>${jakarta.agentic-ai.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>jakarta.agentic-ai</groupId>
+                <artifactId>jakarta.agentic-ai-tck</artifactId>
+                <version>${jakarta.agentic-ai.version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>dev.langchain4j.cdi</groupId>
+                <artifactId>langchain4j-cdi-agentic-ai-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.langchain4j.cdi</groupId>
+                <artifactId>langchain4j-cdi-agentic-ai-portable-ext</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.langchain4j.cdi</groupId>
+                <artifactId>langchain4j-cdi-agentic-ai-build-compatible-ext</artifactId>
+                <version>${project.version}</version>
+            </dependency>
             <!-- MCP Server API (annotations + server interfaces) -->
             <dependency>
                 <groupId>org.mcpjava</groupId>
@@ -233,6 +262,18 @@
     </dependencyManagement>
 
     <repositories>
+        <!-- First, or Maven asks the repositories below for every artifact before Central -->
+        <repository>
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+            <snapshots>
+                <enabled>false</enabled>
+            </snapshots>
+            <id>central</id>
+            <name>Maven Central</name>
+            <url>https://repo.maven.apache.org/maven2</url>
+        </repository>
         <repository>
             <releases>
                 <enabled>false</enabled>
@@ -243,6 +284,18 @@
             <id>central-portal-snapshots</id>
             <name>Central Portal Snapshots</name>
             <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+        </repository>
+        <!-- Jakarta Agentic AI release candidates (API and TCK), staged by the Eclipse Foundation -->
+        <repository>
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+            <snapshots>
+                <enabled>false</enabled>
+            </snapshots>
+            <id>eclipse-agentic-ai-staging</id>
+            <name>Eclipse Jakarta Agentic AI Staging</name>
+            <url>https://repo.eclipse.org/repository/agentic-ai-maven2-staging/</url>
         </repository>
     </repositories>
 

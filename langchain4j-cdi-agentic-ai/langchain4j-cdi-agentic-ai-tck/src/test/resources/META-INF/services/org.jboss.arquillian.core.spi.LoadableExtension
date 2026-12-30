@@ -1,0 +1,3 @@
+dev.langchain4j.cdi.agenticai.tck.ImplementationLibraries
+dev.langchain4j.cdi.agenticai.tck.TckModelArchive
+dev.langchain4j.cdi.agenticai.tck.ServerDeploymentExceptions

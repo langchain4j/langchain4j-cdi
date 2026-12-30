@@ -59,6 +59,10 @@
             <artifactId>langchain4j-cdi-build-compatible-ext</artifactId>
         </dependency>
         <dependency>
+            <groupId>dev.langchain4j.cdi</groupId>
+            <artifactId>langchain4j-cdi-agentic-ai-build-compatible-ext</artifactId>
+        </dependency>
+        <dependency>
             <groupId>dev.langchain4j</groupId>
             <artifactId>langchain4j-agentic</artifactId>
             <!-- We MUST force the version because helidon may embed an older version -->

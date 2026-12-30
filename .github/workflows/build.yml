@@ -73,3 +73,26 @@ jobs:
 
       - name: build with maven
         run: .\mvnw -B spotless:check install --file pom.xml
+
+  agentic-tck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    name: Jakarta Agentic AI TCK on WildFly and Quarkus
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        name: checkout
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        name: set up jdk 25
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+          cache: 'maven'
+          cache-dependency-path: '**/pom.xml'
+
+      - name: run the TCK (agentic-tck profile)
+        run: >-
+          ./mvnw -B verify -Pagentic-tck -am
+          -pl langchain4j-cdi-agentic-ai/langchain4j-cdi-agentic-ai-tck,langchain4j-cdi-agentic-ai/langchain4j-cdi-agentic-ai-tck-quarkus
+          --file pom.xml

@@ -36,6 +36,7 @@ open module dev.langchain4j.cdi.core {
     // SPIs consumed by this module via java.util.ServiceLoader
     uses dev.langchain4j.cdi.spi.ExpressionResolver;
     uses dev.langchain4j.cdi.agent.spi.A2AAgentBuilder;
+    uses dev.langchain4j.cdi.agent.spi.SubAgentExecutorProvider;
     uses dev.langchain4j.cdi.core.config.spi.LLMConfig;
 
     // SPI implementation contributed to LangChain4j

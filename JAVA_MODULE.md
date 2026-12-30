@@ -5,7 +5,7 @@ assembled into a **custom modular runtime image** (jlink) by downstream consumer
 
 ## Module names
 
-Every published jar carries a stable module name. Ten of the eleven jars ship an explicit `module-info.java`
+Every published jar carries a stable module name. Thirteen of the fourteen jars ship an explicit `module-info.java`
 (declared as `open module` so the CDI container — Weld and friends — can reflect over and proxy the beans). One jar
 (`langchain4j-cdi-a2a`) can only offer a stable `Automatic-Module-Name` for now (see [Known limitations](#known-limitations)).
 
@@ -22,6 +22,9 @@ Every published jar carries a stable module name. Ten of the eleven jars ship an
 | `langchain4j-cdi-mcp-server` | `dev.langchain4j.cdi.mcp.server` | explicit (open) |
 | `langchain4j-cdi-mcp-portable-ext` | `dev.langchain4j.cdi.mcp.portable` | explicit (open) |
 | `langchain4j-cdi-mcp-build-compatible-ext` | `dev.langchain4j.cdi.mcp.buildcompatible` | explicit (open) |
+| `langchain4j-cdi-agentic-ai-core` | `dev.langchain4j.cdi.agenticai` | explicit (open) |
+| `langchain4j-cdi-agentic-ai-portable-ext` | `dev.langchain4j.cdi.agenticai.portable` | explicit (open) |
+| `langchain4j-cdi-agentic-ai-build-compatible-ext` | `dev.langchain4j.cdi.agenticai.buildcompatible` | explicit (open) |
 
 The SPI providers are declared with `provides ... with ...` in the descriptors **and** kept as `META-INF/services`
 files, so discovery works on both the module path and the class path.
@@ -85,7 +88,8 @@ The internal build-compatible creators and extensions moved to the same package,
 - `langchain4j-cdi-build-compatible-ext` is split-package-free with core and resolves fine next to it on a strict
   module path (verified with `java -p ... --add-modules ALL-MODULE-PATH`). It is nevertheless left out of the
   `jlink-vidocq` set because its consumers (Quarkus, Helidon) deploy on the class path; the traditional-server /
-  jlink path uses `langchain4j-cdi-portable-ext`.
+  jlink path uses `langchain4j-cdi-portable-ext`. The same goes for `langchain4j-cdi-agentic-ai-build-compatible-ext`,
+  next to `langchain4j-cdi-agentic-ai-portable-ext`.
 
 ## Verifying the module graph
 
@@ -104,7 +108,8 @@ the build. This is equivalent to the manual check below:
 java -p <module-path> \
      --add-modules dev.langchain4j.cdi.core,dev.langchain4j.cdi.portable,dev.langchain4j.cdi.el,\
 dev.langchain4j.cdi.mp.config,dev.langchain4j.cdi.mp.faulttolerance,dev.langchain4j.cdi.mp.telemetry,\
-dev.langchain4j.cdi.mcp.server,dev.langchain4j.cdi.mcp.portable \
+dev.langchain4j.cdi.mcp.server,dev.langchain4j.cdi.mcp.portable,\
+dev.langchain4j.cdi.agenticai,dev.langchain4j.cdi.agenticai.portable \
      -version
 ```
 
@@ -123,7 +128,7 @@ mvn -Pjlink-vidocq -pl langchain4j-cdi-jlink clean verify
 (`clean` matters: `target/modules/` is not purged between runs, so a version bump would otherwise leave stale
 patched jars next to the fresh ones.)
 
-It performs four steps:
+It performs five steps:
 
 ### 1. License gate (redistribution safety)
 
@@ -164,11 +169,20 @@ which is why a missing export is invisible to the class-path integration suites,
 downstream module-path build had to work around it with `--add-exports`).
 
 `exec-maven-plugin` therefore compiles `langchain4j-cdi-jlink/src/module-path-consumer/` — a small stand-in
-application module that touches exactly the types `langchain4j-cdi-mcp/README.md` documents as user-facing — with
-`javac --module-path=target/modules:target/module-path --release 17`, in the `verify` phase. A package that is used
+application module that touches exactly the types `langchain4j-cdi-mcp/README.md` and
+`docs/content/jakarta-agentic-ai.md` document as user-facing — with `javac --module-path=target/modules:target/module-path --release 17`, in the `verify` phase. A package that is used
 but not exported fails the build with `package … is not visible`. Nothing is packaged or deployed from it.
 
 When a first-party module gains a new application-facing type, add a reference to it in the stand-in consumer.
+
+### 5. Service binding
+
+On the module path a provider is registered only by a `provides` clause: `META-INF/services` is ignored for a named
+module, and the integration suites, which run on the class path, cannot see a missing clause. The build therefore runs
+two small programs of the stand-in consumer on the same module path, which fail when a provider is not bound:
+
+- `McpServerSpiBinding`: the `McpServerSPI` of the MCP server;
+- `AgenticAiServiceBinding`: the portable CDI extension of Jakarta Agentic AI, and its `SubAgentExecutorProvider`.
 
 ### Extending to a full jlink image
 

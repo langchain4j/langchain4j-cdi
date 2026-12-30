@@ -60,10 +60,6 @@ public class CommonAIServiceCreator {
         Instance<ChatModel> chatModelInstance = resolveChatModel(lookup, chatModelName, streamingChatModelName);
         Instance<StreamingChatModel> streamingChatModel =
                 CdiLookupHelper.getInstance(lookup, StreamingChatModel.class, streamingChatModelName);
-        Instance<ContentRetriever> contentRetriever =
-                CdiLookupHelper.getInstance(lookup, ContentRetriever.class, annotation.contentRetrieverName());
-        Instance<RetrievalAugmentor> retrievalAugmentor =
-                CdiLookupHelper.getInstance(lookup, RetrievalAugmentor.class, annotation.retrievalAugmentorName());
         AiServiceSettings settings = AiServiceSettings.builder(lookup, interfaceClass.getSimpleName())
                 .toolProviderName(annotation.toolProviderName())
                 .toolProviderNames(annotation.toolProviderNames())
@@ -95,15 +91,7 @@ public class CommonAIServiceCreator {
             LOGGER.fine("StreamingChatModel " + streamingChatModel.get());
             builder.streamingChatModel(streamingChatModel.get());
         }
-        // AiServices requires only one of [retriever, contentRetriever, retrievalAugmentor].
-        // If a RetrievalAugmentor is provided, prefer it and do not set ContentRetriever.
-        if (retrievalAugmentor != null && retrievalAugmentor.isResolvable()) {
-            LOGGER.fine("RetrievalAugmentor " + retrievalAugmentor.get());
-            builder.retrievalAugmentor(retrievalAugmentor.get());
-        } else if (contentRetriever != null && contentRetriever.isResolvable()) {
-            LOGGER.fine("ContentRetriever " + contentRetriever.get());
-            builder.contentRetriever(contentRetriever.get());
-        }
+        applyRetrieval(builder, lookup, annotation.contentRetrieverName(), annotation.retrievalAugmentorName());
         settings.applyTo(builder);
         Instance<ChatMemory> chatMemory =
                 CdiLookupHelper.getInstance(lookup, ChatMemory.class, annotation.chatMemoryName());
@@ -126,43 +114,110 @@ public class CommonAIServiceCreator {
             LOGGER.fine("ModerationModel " + moderationModelInstance.get());
             builder.moderationModel(moderationModelInstance.get());
         }
-        List<InputGuardrail> inputGuardrails = CdiLookupHelper.resolveInputGuardrails(
-                lookup, annotation.inputGuardrails(), annotation.inputGuardrailNames(), interfaceClass.getSimpleName());
-        if (!inputGuardrails.isEmpty()) {
-            LOGGER.fine("InputGuardrails " + inputGuardrails);
-            builder.inputGuardrails(inputGuardrails);
-        }
-        List<OutputGuardrail> outputGuardrails = CdiLookupHelper.resolveOutputGuardrails(
+        applyGuardrails(
+                builder,
                 lookup,
+                annotation.inputGuardrails(),
+                annotation.inputGuardrailNames(),
                 annotation.outputGuardrails(),
                 annotation.outputGuardrailNames(),
                 interfaceClass.getSimpleName());
-        if (!outputGuardrails.isEmpty()) {
-            LOGGER.fine("OutputGuardrails " + outputGuardrails);
-            builder.outputGuardrails(outputGuardrails);
-        }
-        registerNamedListeners(builder, lookup, annotation.listenerNames(), interfaceClass);
+        registerNamedListeners(builder, lookup, annotation.listenerNames(), interfaceClass.getSimpleName());
         registerThinkingHandler(builder, interfaceClass);
         return builder.build();
     }
 
+    /**
+     * Gives an AI service its retrieval, from the names an annotation carries. For the AI services that are not
+     * declared with {@link RegisterAIService} too.
+     *
+     * <p>An AI service takes a retrieval augmentor or a content retriever, not both: the augmentor wins.
+     *
+     * @param builder the builder of the AI service
+     * @param lookup the CDI lookup
+     * @param contentRetrieverName the name of a {@link ContentRetriever} bean, as in
+     *     {@link RegisterAIService#contentRetrieverName()}
+     * @param retrievalAugmentorName the name of a {@link RetrievalAugmentor} bean, as in
+     *     {@link RegisterAIService#retrievalAugmentorName()}
+     */
+    public static void applyRetrieval(
+            AiServices<?> builder,
+            Instance<Object> lookup,
+            String contentRetrieverName,
+            String retrievalAugmentorName) {
+        Instance<ContentRetriever> contentRetriever =
+                CdiLookupHelper.getInstance(lookup, ContentRetriever.class, contentRetrieverName);
+        Instance<RetrievalAugmentor> retrievalAugmentor =
+                CdiLookupHelper.getInstance(lookup, RetrievalAugmentor.class, retrievalAugmentorName);
+        if (retrievalAugmentor != null && retrievalAugmentor.isResolvable()) {
+            LOGGER.fine("RetrievalAugmentor " + retrievalAugmentor.get());
+            builder.retrievalAugmentor(retrievalAugmentor.get());
+        } else if (contentRetriever != null && contentRetriever.isResolvable()) {
+            LOGGER.fine("ContentRetriever " + contentRetriever.get());
+            builder.contentRetriever(contentRetriever.get());
+        }
+    }
+
+    /**
+     * Gives an AI service its input and output guardrails, by class or by bean name as in
+     * {@link RegisterAIService#inputGuardrails()} and {@link RegisterAIService#inputGuardrailNames()}. For the AI
+     * services that are not declared with {@link RegisterAIService} too.
+     *
+     * @param builder the builder of the AI service
+     * @param lookup the CDI lookup
+     * @param inputGuardrails the classes of the input guardrails
+     * @param inputGuardrailNames the bean names of the input guardrails, used when no class is given
+     * @param outputGuardrails the classes of the output guardrails
+     * @param outputGuardrailNames the bean names of the output guardrails, used when no class is given
+     * @param ownerName what the guardrails are for, for the logs
+     */
+    public static void applyGuardrails(
+            AiServices<?> builder,
+            Instance<Object> lookup,
+            Class<? extends InputGuardrail>[] inputGuardrails,
+            String[] inputGuardrailNames,
+            Class<? extends OutputGuardrail>[] outputGuardrails,
+            String[] outputGuardrailNames,
+            String ownerName) {
+        List<InputGuardrail> resolvedInput =
+                CdiLookupHelper.resolveInputGuardrails(lookup, inputGuardrails, inputGuardrailNames, ownerName);
+        if (!resolvedInput.isEmpty()) {
+            LOGGER.fine("InputGuardrails " + resolvedInput);
+            builder.inputGuardrails(resolvedInput);
+        }
+        List<OutputGuardrail> resolvedOutput =
+                CdiLookupHelper.resolveOutputGuardrails(lookup, outputGuardrails, outputGuardrailNames, ownerName);
+        if (!resolvedOutput.isEmpty()) {
+            LOGGER.fine("OutputGuardrails " + resolvedOutput);
+            builder.outputGuardrails(resolvedOutput);
+        }
+    }
+
+    /**
+     * Registers the {@link AiServiceListener} beans named as in {@link RegisterAIService#listenerNames()}. A name that
+     * resolves to no bean, or to a bean that is no listener, is skipped with a warning.
+     *
+     * @param builder the builder of the AI service
+     * @param lookup the CDI lookup
+     * @param listenerNames the bean names
+     * @param ownerName what the listeners are for, for the logs
+     */
     @SuppressWarnings({"unchecked"})
-    private static void registerNamedListeners(
-            AiServices<?> builder, Instance<Object> lookup, String[] listenerNames, Class<?> interfaceClass) {
+    public static void registerNamedListeners(
+            AiServices<?> builder, Instance<Object> lookup, String[] listenerNames, String ownerName) {
         for (String name : listenerNames) {
             if (!CdiLookupHelper.hasText(name)) {
                 continue;
             }
             Object resolved = CdiLookupHelper.resolveSingle(lookup, Object.class, name);
             if (resolved instanceof AiServiceListener listener) {
-                LOGGER.fine(() -> "AiServiceListener '" + name + "' on " + interfaceClass.getSimpleName());
+                LOGGER.fine(() -> "AiServiceListener '" + name + "' on " + ownerName);
                 builder.registerListener(listener);
             } else if (resolved != null) {
-                LOGGER.warning("Bean '" + name + "' on " + interfaceClass.getSimpleName()
-                        + " does not implement AiServiceListener — skipped");
+                LOGGER.warning(
+                        "Bean '" + name + "' on " + ownerName + " does not implement AiServiceListener — skipped");
             } else {
-                LOGGER.warning("AiServiceListener '" + name + "' not resolvable for " + interfaceClass.getSimpleName()
-                        + " — skipped");
+                LOGGER.warning("AiServiceListener '" + name + "' not resolvable for " + ownerName + " — skipped");
             }
         }
     }
