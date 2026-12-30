@@ -32,6 +32,8 @@ import dev.langchain4j.agentic.planner.Planner;
 import dev.langchain4j.agentic.planner.PlannerBasedService;
 import dev.langchain4j.agentic.scope.AgenticScope;
 import dev.langchain4j.agentic.scope.AgenticScopeAccess;
+import dev.langchain4j.agentic.scope.AgenticScopeRegistry;
+import dev.langchain4j.agentic.scope.DefaultAgenticScope;
 import dev.langchain4j.agentic.supervisor.SupervisorAgentService;
 import dev.langchain4j.agentic.workflow.ConditionalAgentService;
 import dev.langchain4j.agentic.workflow.HumanInTheLoop;
@@ -79,12 +81,15 @@ import dev.langchain4j.service.tool.ToolArgumentsErrorHandler;
 import dev.langchain4j.service.tool.ToolExecutionErrorHandler;
 import dev.langchain4j.service.tool.ToolProvider;
 import dev.langchain4j.service.tool.search.ToolSearchStrategy;
+import jakarta.enterprise.context.ContextNotActiveException;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.literal.NamedLiteral;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.enterprise.inject.spi.CDI;
+import java.lang.annotation.Annotation;
 import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
@@ -132,6 +137,16 @@ public class CommonAgentCreator {
 
     /** CDI bean name prefix for agents that have no explicit name set in their annotation. */
     public static final String AGENT_BEAN_NAME_PREFIX = "registeredAgent-";
+
+    /** The composed topologies, with the name LangChain4j gives to an agent that has none. */
+    private static final Map<Class<? extends Annotation>, String> COMPOSED_AGENT_DEFAULT_NAMES = Map.of(
+            RegisterSequenceAgent.class, "Sequential",
+            RegisterLoopAgent.class, "Loop",
+            RegisterParallelAgent.class, "Parallel",
+            RegisterParallelMapperAgent.class, "ParallelMapper",
+            RegisterConditionalAgent.class, "Conditional",
+            RegisterSupervisorAgent.class, "Supervisor",
+            RegisterPlannerAgent.class, "Planner");
 
     private static final String AGENT_TOSTRING_PREFIX = "Agent[";
 
@@ -1486,13 +1501,23 @@ public class CommonAgentCreator {
         if (bean instanceof AgentExecutor) {
             return bean;
         }
+        Object target = bean;
         // The container proxy of a registry agent does not always expose the framework interfaces (ArC)
         for (Class<?> iface : allInterfaces(bean.getClass())) {
             if (iface.isAnnotationPresent(RegisterRegistryAgent.class)) {
                 return registryAgentExecutor(iface);
             }
+            // Behind the proxy of ArC a composed agent is not seen as an agent
+            if (isComposedAgent(iface)) {
+                AgentExecutor executor = composedAgentExecutor(bean, iface);
+                if (executor != null) {
+                    return executor;
+                }
+                target = contextualInstance(bean);
+                break;
+            }
         }
-        if (bean instanceof InternalAgent ia) {
+        if (target instanceof InternalAgent ia) {
             List<Class<?>> hierarchy = allInterfaces(bean.getClass());
             LOGGER.log(
                     Level.FINE,
@@ -1527,13 +1552,15 @@ public class CommonAgentCreator {
             // Weld's scope proxies implement TargetInstanceProxy.getTargetInstance() which returns the
             // real bean. For marker-interface agents (no abstract method), the agentic framework stores
             // the executor on the actual instance and AgentUtil needs to see it directly.
-            InternalAgent target = unwrapCdiProxy(ia);
+            InternalAgent unwrapped = unwrapCdiProxy(ia);
             LOGGER.log(
                     Level.FINE,
                     "toAgentExecutor: all strategies failed for bean class={0},"
                             + " delegating to AgentUtil on unwrapped target={1}",
-                    new Object[] {bean.getClass().getName(), target.getClass().getName()});
-            return AgentUtil.agentToExecutor(target);
+                    new Object[] {
+                        bean.getClass().getName(), unwrapped.getClass().getName()
+                    });
+            return AgentUtil.agentToExecutor(unwrapped);
         }
         List<SubAgentExecutorProvider> providers = SubAgentProviders.forCurrentClassLoader();
         if (!providers.isEmpty()) {
@@ -1561,6 +1588,136 @@ public class CommonAgentCreator {
             }
         }
         return AgentUtil.agentToExecutor(bean);
+    }
+
+    /**
+     * The client proxies of Quarkus ArC only have the methods of the agent interface, whatever the types of the bean:
+     * the framework interfaces are those of the instance behind them. Getting it creates the bean when its context has
+     * no instance yet: what the creation throws, or an inactive context, is reported as it is.
+     */
+    static Object contextualInstance(Object agent) {
+        if (agent instanceof AgentInstance) {
+            return agent;
+        }
+        Method contextualInstance;
+        try {
+            contextualInstance = agent.getClass().getMethod("arc_contextualInstance");
+        } catch (NoSuchMethodException e) {
+            // not a proxy of ArC
+            return agent;
+        }
+        try {
+            return contextualInstance.invoke(agent);
+        } catch (InvocationTargetException e) {
+            if (e.getCause() instanceof RuntimeException failure) {
+                throw failure;
+            }
+            if (e.getCause() instanceof Error failure) {
+                throw failure;
+            }
+            throw new IllegalStateException(
+                    "Cannot get the instance behind " + agent.getClass().getName(), e.getCause());
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(
+                    "Cannot get the instance behind " + agent.getClass().getName(), e);
+        }
+    }
+
+    private static boolean isComposedAgent(Class<?> iface) {
+        return COMPOSED_AGENT_DEFAULT_NAMES.keySet().stream().anyMatch(iface::isAnnotationPresent);
+    }
+
+    /**
+     * A composed agent run as a sub-agent. The bean is resolved at each execution, so that an agent with a narrower
+     * scope than its caller is the one of the current context, and never one whose context has ended.
+     *
+     * <p>The planner of an agent keeps its position in the shared agentic scope under the id of the agent, which is its
+     * name, the same for all the unnamed agents of a topology. LangChain4j makes the ids of nested agents unique once,
+     * on the instances it is given; here each run gets an id made of the position in the caller and of the agent
+     * interface, which is stable: a suspended agent finds its position again.
+     *
+     * @param bean the agent bean, a client proxy when it has a normal scope
+     * @param type the agent interface
+     * @param invoker the invoker of the agent, whose id holds its position in the caller
+     */
+    private record ComposedSubAgent(Object bean, Class<?> type, AgentInvoker invoker) implements AgenticScopeOwner {
+
+        @Override
+        public AgenticScopeOwner withAgenticScope(DefaultAgenticScope agenticScope) {
+            AgenticScopeOwner scoped = current().withAgenticScope(agenticScope);
+            // a new object for this run: the id of the shared agent does not change
+            if (scoped instanceof InternalAgent agent) {
+                String position = invoker.agentId().substring(invoker.name().length());
+                agent.appendId(position + "@" + type.getName());
+            }
+            return scoped;
+        }
+
+        @Override
+        public AgenticScopeRegistry registry() {
+            return current().registry();
+        }
+
+        private AgenticScopeOwner current() {
+            return (AgenticScopeOwner) contextualInstance(bean);
+        }
+    }
+
+    /**
+     * The executor of a composed agent, described by its interface only: the caller can then be created while the
+     * context of the sub-agent is not active, a request-scoped one outside of a request for instance. In an active
+     * context the agent is resolved nevertheless, so that one that cannot be created fails the creation of its caller.
+     *
+     * @return the executor, {@code null} when the agent has no entry method or cannot share the scope of its caller
+     */
+    private static AgentExecutor composedAgentExecutor(Object bean, Class<?> iface) {
+        Method entryMethod = findEntryMethod(iface);
+        if (entryMethod == null) {
+            return null;
+        }
+        AgentCondition condition;
+        try {
+            if (!(contextualInstance(bean) instanceof InternalAgent agent) || !(agent instanceof AgenticScopeOwner)) {
+                return null;
+            }
+            AgentCondition declared = agent.activationCondition();
+            condition = declared == null ? null : currentActivationCondition(bean, declared.description());
+        } catch (ContextNotActiveException e) {
+            LOGGER.log(
+                    Level.FINE,
+                    e,
+                    () -> "The context of sub-agent " + iface.getName()
+                            + " is not active: it is resolved when it is executed");
+            // whether the agent has a condition is not known yet
+            condition = currentActivationCondition(bean, "<unknown>");
+        }
+        AgentAnnotationMeta meta = AgentAnnotationMeta.detect(iface);
+        String name = meta.name();
+        String description = meta.description();
+        String outputKey = resolveOutputKey(meta.rawTypedOutputKey(), meta.rawOutputKey());
+        Agent declared = entryMethod.getAnnotation(Agent.class);
+        if (declared != null) {
+            name = firstText(name, declared.name(), entryMethod.getName());
+            description = firstText(description, declared.description(), declared.value());
+            outputKey = firstText(outputKey, AgentUtil.outputKey(declared.outputKey(), declared.typedOutputKey()), "");
+        }
+        AgentInvoker invoker = AgentUtil.nonAiAgentInvoker(
+                entryMethod,
+                firstText(name, COMPOSED_AGENT_DEFAULT_NAMES.get(meta.annotationClass()), entryMethod.getName()),
+                firstText(description, null, ""),
+                firstText(outputKey, null, ""),
+                meta.async(),
+                meta.optional(),
+                condition);
+        return new AgentExecutor(invoker, new ComposedSubAgent(bean, iface, invoker));
+    }
+
+    /** The activation condition, if any, of the composed agent of the current context, see {@link ComposedSubAgent}. */
+    private static AgentCondition currentActivationCondition(Object bean, String description) {
+        return new AgentCondition(description, agenticScope -> {
+            AgentCondition condition = ((InternalAgent) contextualInstance(bean)).activationCondition();
+            return condition == null || condition.test(agenticScope);
+        });
     }
 
     /** @return the lookup of the running CDI container, {@code null} when there is none */
@@ -1652,6 +1809,12 @@ public class CommonAgentCreator {
         if (meta == null) return null;
         if (iface.isAnnotationPresent(RegisterRegistryAgent.class)) {
             return registryAgentExecutor(iface);
+        }
+        if (isComposedAgent(iface)) {
+            AgentExecutor executor = composedAgentExecutor(bean, iface);
+            if (executor != null) {
+                return executor;
+            }
         }
         Method entryMethod = findEntryMethod(iface);
         // HITL agents may be marker interfaces with no abstract method (only static methods).

@@ -60,6 +60,12 @@ Some topologies support callback hooks resolved as CDI beans by name:
 Each topology also has attributes of its own. The composed topologies (Sequence, Loop, Parallel, ParallelMapper,
 Conditional, Planner, Supervisor) list their sub-agents by CDI bean name in `subAgentNames`.
 
+A composed agent can be the sub-agent of another one. It is then looked up at each execution, so that with a scope
+narrower than its caller, such as `@RequestScoped`, the agent of the current request runs. The caller can be
+created outside of a request, at startup for instance, but running the sub-agent without an active request
+fails with a `ContextNotActiveException`; this includes the threads of a parallel topology to which the request
+context is not propagated.
+
 | Topology | Attribute | Default | Description |
 |----------|-----------|---------|-------------|
 | Simple | `chatModelName`, `streamingChatModelName`, `chatMemoryName`, `chatMemoryProviderName`, `contentRetrieverName`, `retrievalAugmentorName`, guardrails | | As on `@RegisterAIService`, see [AI Services]({site.url('ai-services')}) |
