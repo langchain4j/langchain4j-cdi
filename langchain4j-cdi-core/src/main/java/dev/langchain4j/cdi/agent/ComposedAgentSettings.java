@@ -8,6 +8,7 @@ import dev.langchain4j.cdi.spi.RegisterParallelMapperAgent;
 import dev.langchain4j.cdi.spi.RegisterPlannerAgent;
 import dev.langchain4j.cdi.spi.RegisterSequenceAgent;
 import dev.langchain4j.cdi.spi.RegisterSupervisorAgent;
+import java.lang.annotation.Annotation;
 
 /**
  * The attributes that the annotations of the 7 composed topologies (sequence, loop, parallel, parallel mapper,
@@ -27,6 +28,7 @@ import dev.langchain4j.cdi.spi.RegisterSupervisorAgent;
  * @param activationConditionName the activationConditionName attribute
  * @param activationConditionDescription the activationConditionDescription attribute
  * @param defaultMemoryIdSupplierName the defaultMemoryIdSupplierName attribute
+ * @param scope the CDI scope of the agent bean
  */
 record ComposedAgentSettings(
         String name,
@@ -41,7 +43,8 @@ record ComposedAgentSettings(
         boolean compensateOnError,
         String activationConditionName,
         String activationConditionDescription,
-        String defaultMemoryIdSupplierName) {
+        String defaultMemoryIdSupplierName,
+        Class<? extends Annotation> scope) {
 
     /**
      * @param subAgentNames the names of the sub-agents to add, instead of those of the annotation
@@ -61,7 +64,8 @@ record ComposedAgentSettings(
                 compensateOnError,
                 activationConditionName,
                 activationConditionDescription,
-                defaultMemoryIdSupplierName);
+                defaultMemoryIdSupplierName,
+                scope);
     }
 
     static ComposedAgentSettings of(RegisterSequenceAgent ann) {
@@ -78,7 +82,8 @@ record ComposedAgentSettings(
                 ann.compensateOnError(),
                 ann.activationConditionName(),
                 ann.activationConditionDescription(),
-                ann.defaultMemoryIdSupplierName());
+                ann.defaultMemoryIdSupplierName(),
+                ann.scope());
     }
 
     static ComposedAgentSettings of(RegisterLoopAgent ann) {
@@ -95,7 +100,8 @@ record ComposedAgentSettings(
                 ann.compensateOnError(),
                 ann.activationConditionName(),
                 ann.activationConditionDescription(),
-                ann.defaultMemoryIdSupplierName());
+                ann.defaultMemoryIdSupplierName(),
+                ann.scope());
     }
 
     static ComposedAgentSettings of(RegisterParallelAgent ann) {
@@ -112,7 +118,8 @@ record ComposedAgentSettings(
                 ann.compensateOnError(),
                 ann.activationConditionName(),
                 ann.activationConditionDescription(),
-                ann.defaultMemoryIdSupplierName());
+                ann.defaultMemoryIdSupplierName(),
+                ann.scope());
     }
 
     static ComposedAgentSettings of(RegisterParallelMapperAgent ann) {
@@ -129,7 +136,8 @@ record ComposedAgentSettings(
                 ann.compensateOnError(),
                 ann.activationConditionName(),
                 ann.activationConditionDescription(),
-                ann.defaultMemoryIdSupplierName());
+                ann.defaultMemoryIdSupplierName(),
+                ann.scope());
     }
 
     static ComposedAgentSettings of(RegisterConditionalAgent ann) {
@@ -146,7 +154,8 @@ record ComposedAgentSettings(
                 ann.compensateOnError(),
                 ann.activationConditionName(),
                 ann.activationConditionDescription(),
-                ann.defaultMemoryIdSupplierName());
+                ann.defaultMemoryIdSupplierName(),
+                ann.scope());
     }
 
     static ComposedAgentSettings of(RegisterSupervisorAgent ann) {
@@ -163,7 +172,8 @@ record ComposedAgentSettings(
                 ann.compensateOnError(),
                 ann.activationConditionName(),
                 ann.activationConditionDescription(),
-                ann.defaultMemoryIdSupplierName());
+                ann.defaultMemoryIdSupplierName(),
+                ann.scope());
     }
 
     static ComposedAgentSettings of(RegisterPlannerAgent ann) {
@@ -180,6 +190,7 @@ record ComposedAgentSettings(
                 ann.compensateOnError(),
                 ann.activationConditionName(),
                 ann.activationConditionDescription(),
-                ann.defaultMemoryIdSupplierName());
+                ann.defaultMemoryIdSupplierName(),
+                ann.scope());
     }
 }

@@ -20,7 +20,10 @@ import java.lang.annotation.Target;
 public @interface RegisterConditionalAgent {
 
     /**
-     * CDI scope for the agent bean.
+     * CDI scope for the agent bean. With a scope other than {@code @ApplicationScoped}, {@code @Singleton} and
+     * {@code @Dependent}, the agentic scope is bound to the bean instance: the invocations of one instance share it,
+     * and it is deleted when the instance is destroyed. A {@code @MemoryId} parameter or
+     * {@link #defaultMemoryIdSupplierName()} takes precedence.
      *
      * @return the scope annotation class
      */
@@ -130,7 +133,8 @@ public @interface RegisterConditionalAgent {
 
     /**
      * CDI bean name of a {@code Supplier<Object>} giving the memory id of an invocation whose method has no
-     * {@code @MemoryId} parameter. Supports expressions.
+     * {@code @MemoryId} parameter. Supports expressions. It replaces the memory id of the bean instance that an agent
+     * has with a CDI scope such as {@code @RequestScoped}, see {@link #scope()}.
      *
      * @return the default memory id supplier bean name
      */

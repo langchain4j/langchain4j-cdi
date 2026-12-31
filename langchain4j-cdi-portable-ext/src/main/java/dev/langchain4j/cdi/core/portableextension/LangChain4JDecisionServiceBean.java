@@ -26,7 +26,8 @@ import java.util.Set;
  * @author Buhake Sindi
  * @since 08 October 2026
  */
-public class LangChain4JDecisionServiceBean<T> implements Bean<T>, InterceptorBeanAttributes<T>, PassivationCapable {
+public class LangChain4JDecisionServiceBean<T>
+        implements Bean<T>, InterceptorBeanAttributes<T>, PassivationCapable, PassivableInstance.Source {
 
     private final Class<T> decisionServiceInterfaceClass;
 
@@ -67,15 +68,28 @@ public class LangChain4JDecisionServiceBean<T> implements Bean<T>, InterceptorBe
      */
     @Override
     public T create(CreationalContext<T> creationalContext) {
-        T instance = CommonDecisionServiceCreator.create(CDI.current(), decisionServiceInterfaceClass);
-        if (!getInterceptorBindings().isEmpty()) {
-            InterceptionFactory<T> factory =
-                    beanManager.createInterceptionFactory(creationalContext, decisionServiceInterfaceClass);
-            interceptorBindings.stream().forEach(factory.configure()::add);
-            instance = factory.createInterceptedInstance(instance);
+        if (beanManager.isPassivatingScope(scope)) {
+            // the context given here is passivated with the session: the dependent objects stay with the target
+            return PassivableInstance.proxy(decisionServiceInterfaceClass, getId(), createTarget());
         }
+        PassivableInstance.Target target = createTarget(creationalContext);
+        return decisionServiceInterfaceClass.cast(target.instance());
+    }
 
-        return instance;
+    @Override
+    public PassivableInstance.Target createTarget() {
+        return PassivableInstance.createTarget(beanManager.createCreationalContext(this), this::createTarget);
+    }
+
+    private PassivableInstance.Target createTarget(CreationalContext<T> creationalContext) {
+        T service = CommonDecisionServiceCreator.create(CDI.current(), decisionServiceInterfaceClass);
+        if (getInterceptorBindings().isEmpty()) {
+            return new PassivableInstance.Target(service, service, creationalContext);
+        }
+        InterceptionFactory<T> factory =
+                beanManager.createInterceptionFactory(creationalContext, decisionServiceInterfaceClass);
+        interceptorBindings.stream().forEach(factory.configure()::add);
+        return new PassivableInstance.Target(factory.createInterceptedInstance(service), service, creationalContext);
     }
 
     /*
@@ -85,7 +99,15 @@ public class LangChain4JDecisionServiceBean<T> implements Bean<T>, InterceptorBe
      * jakarta.enterprise.context.spi.CreationalContext)
      */
     @Override
-    public void destroy(T instance, CreationalContext<T> creationalContext) {}
+    public void destroy(T instance, CreationalContext<T> creationalContext) {
+        try {
+            if (PassivableInstance.isProxy(instance)) {
+                PassivableInstance.destroy(instance, service -> {});
+            }
+        } finally {
+            creationalContext.release();
+        }
+    }
 
     /*
      * (non-Javadoc)

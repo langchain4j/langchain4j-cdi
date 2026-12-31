@@ -244,6 +244,29 @@ public class CommonAgentCreator {
     }
 
     /**
+     * Releases what an agent created by {@link #create} holds, to be called when the container destroys its bean
+     * instance: the agentic scope bound to the instance is deleted, with the chat memories its sub-agents hold for it.
+     * A failure is logged, since the destruction of the other beans of the context must go on.
+     *
+     * @param interfaceClass the annotated agent interface
+     * @param agent the agent that {@link #create} returned, not a proxy put around it to apply interceptors
+     */
+    public static void destroy(Class<?> interfaceClass, Object agent) {
+        AgentAnnotationMeta meta = AgentAnnotationMeta.detect(interfaceClass);
+        // only the composed agents have an agentic scope of their own: the others refuse to give a registry
+        if (meta == null
+                || !COMPOSED_AGENT_DEFAULT_NAMES.containsKey(meta.annotationClass())
+                || !InstanceAgenticScope.isBoundTo(meta.scope())) {
+            return;
+        }
+        try {
+            InstanceAgenticScope.delete(agent);
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.WARNING, "The agentic scope of a destroyed agent could not be deleted", e);
+        }
+    }
+
+    /**
      * Only the prompt of an AI agent, a simple agent with an {@code @Agent} method, can receive a summarized context:
      * on the other topologies the attribute is deprecated and has no effect.
      */
@@ -263,6 +286,19 @@ public class CommonAgentCreator {
                     "summarizedContext is ignored on {0}: it needs an entry method annotated with @Agent",
                     interfaceClass.getName());
         }
+    }
+
+    /**
+     * Whether the agent created for the interface gives access to its chat memories: a simple agent with an
+     * {@code @Agent} method. Its bean must then have the type {@link dev.langchain4j.service.memory.ChatMemoryAccess},
+     * or the client proxy hides it and the chat memory of the agent is not deleted with the agentic scope it was
+     * created for.
+     *
+     * @param interfaceClass the annotated agent interface
+     * @return {@code true} if the created agent is a {@code ChatMemoryAccess}
+     */
+    public static boolean hasChatMemoryAccess(Class<?> interfaceClass) {
+        return interfaceClass.isAnnotationPresent(RegisterSimpleAgent.class) && hasAgentEntryMethod(interfaceClass);
     }
 
     private static boolean hasAgentEntryMethod(Class<?> interfaceClass) {
@@ -292,7 +328,7 @@ public class CommonAgentCreator {
                                 if (streamingChatModel != null) {
                                     builder.streamingChatModel(streamingChatModel);
                                 }
-                                AgentComponents.resolve(ann, lookup, interfaceClass.getSimpleName())
+                                AgentComponents.resolve(ann, lookup, interfaceClass)
                                         .applyTo(builder);
                                 String resolvedName = CdiLookupHelper.resolveExpression(ann.name());
                                 if (hasText(resolvedName)) {
@@ -408,7 +444,7 @@ public class CommonAgentCreator {
         if (streamingChatModel != null) {
             builder.streamingChatModel(streamingChatModel);
         }
-        AgentComponents.resolve(ann, lookup, interfaceClass.getSimpleName()).applyTo(builder);
+        AgentComponents.resolve(ann, lookup, interfaceClass).applyTo(builder);
         return builder.build();
     }
 
@@ -536,7 +572,7 @@ public class CommonAgentCreator {
         ChatMemoryProvider chatMemoryProvider =
                 CdiLookupHelper.resolveSingle(lookup, ChatMemoryProvider.class, ann.chatMemoryProviderName());
         if (chatMemoryProvider != null) {
-            builder.chatMemoryProvider(chatMemoryProvider);
+            builder.chatMemoryProvider(InstanceAgenticScope.bound(chatMemoryProvider, interfaceClass));
         }
         builder.maxAgentsInvocations(ann.maxAgentsInvocations());
         builder.contextGenerationStrategy(ann.supervisorContextStrategy());
@@ -558,7 +594,7 @@ public class CommonAgentCreator {
                 resolveOutputKey(settings.typedOutputKey(), settings.outputKey()),
                 Agent.NoTypedKey.class,
                 resolveSubAgents(lookup, settings.subAgentNames()));
-        applyComposedSettings(
+        InstanceAgenticScope.OwnedMemoryId ownedMemoryId = applyComposedSettings(
                 settings,
                 builder,
                 builder::compensateOnError,
@@ -575,7 +611,7 @@ public class CommonAgentCreator {
                 "requestGeneratorName",
                 "Function<AgenticScope, String>",
                 lookup);
-        return builder.build();
+        return InstanceAgenticScope.attach(builder.build(), ownedMemoryId);
     }
 
     private static <X> X createForPlanner(Instance<Object> lookup, Class<X> interfaceClass, RegisterPlannerAgent ann) {
@@ -886,7 +922,7 @@ public class CommonAgentCreator {
                 settings.outputKey(),
                 settings.typedOutputKey(),
                 resolveSubAgents(lookup, settings.subAgentNames()));
-        applyComposedSettings(
+        InstanceAgenticScope.OwnedMemoryId ownedMemoryId = applyComposedSettings(
                 settings,
                 builder,
                 builder::compensateOnError,
@@ -896,14 +932,14 @@ public class CommonAgentCreator {
                 builder::beforeCall,
                 builder::activationCondition,
                 lookup);
-        return builder.build();
+        return InstanceAgenticScope.attach(builder.build(), ownedMemoryId);
     }
 
     /**
      * Applies the options and hooks that every composed topology takes, through the matching methods of its builder:
      * the supervisor builder has them too, but is not an {@link AgenticService}.
      */
-    private static void applyComposedSettings(
+    private static InstanceAgenticScope.OwnedMemoryId applyComposedSettings(
             ComposedAgentSettings settings,
             Object builder,
             Consumer<Boolean> compensateOnErrorSetter,
@@ -925,7 +961,10 @@ public class CommonAgentCreator {
                 settings.activationConditionName(),
                 settings.activationConditionDescription(),
                 lookup);
-        applyDefaultMemoryIdSupplier(builder, settings.defaultMemoryIdSupplierName(), lookup);
+        if (builder instanceof AbstractServiceBuilder<?, ?> serviceBuilder) {
+            serviceBuilder.agentInstanceFactory(InstanceAgenticScope::deletingSubAgentMemories);
+        }
+        return applyDefaultMemoryIdSupplier(builder, settings, lookup);
     }
 
     private static void configureCommonFields(
@@ -1064,24 +1103,41 @@ public class CommonAgentCreator {
     }
 
     /**
-     * Sets the supplier of the memory id of the invocations whose method has no {@code @MemoryId} parameter. Only the
-     * {@link AbstractServiceBuilder} behind the builder interfaces of the composed agents takes it.
+     * Sets the supplier of the memory id of the invocations whose method has no {@code @MemoryId} parameter: the one
+     * the annotation names or, when it names none, the memory id of the bean instance if its CDI scope has one, see
+     * {@link InstanceAgenticScope}. Only the {@link AbstractServiceBuilder} behind the builder interfaces of the
+     * composed agents takes it.
      */
-    private static void applyDefaultMemoryIdSupplier(
-            Object builder, String defaultMemoryIdSupplierName, Instance<Object> lookup) {
-        Supplier<Object> supplier = CdiLookupHelper.resolveNamed(
-                lookup, defaultMemoryIdSupplierName, Supplier.class, "defaultMemoryIdSupplierName", "Supplier<Object>");
+    private static InstanceAgenticScope.OwnedMemoryId applyDefaultMemoryIdSupplier(
+            Object builder, ComposedAgentSettings settings, Instance<Object> lookup) {
+        String supplierName = settings.defaultMemoryIdSupplierName();
+        boolean named = hasText(CdiLookupHelper.resolveExpression(supplierName));
+        Supplier<Object> supplier = null;
+        if (named) {
+            supplier = CdiLookupHelper.resolveNamed(
+                    lookup, supplierName, Supplier.class, "defaultMemoryIdSupplierName", "Supplier<Object>");
+        } else if (InstanceAgenticScope.isBoundTo(settings.scope())) {
+            supplier = InstanceAgenticScope.newMemoryIdSupplier();
+        }
         if (supplier == null) {
-            return;
+            return null;
         }
         if (builder instanceof AbstractServiceBuilder<?, ?> serviceBuilder) {
             serviceBuilder.defaultMemoryIdSupplier(supplier);
-        } else {
+            return supplier instanceof InstanceAgenticScope.OwnedMemoryId owned ? owned : null;
+        } else if (named) {
             LOGGER.log(
                     Level.WARNING,
                     "defaultMemoryIdSupplierName is ignored: the builder {0} does not take a default memory id supplier",
                     builder.getClass().getName());
+        } else {
+            LOGGER.log(
+                    Level.WARNING,
+                    "The agentic scope is not bound to the CDI scope {0} of the agent: the builder {1} does not take a"
+                            + " default memory id supplier",
+                    new Object[] {settings.scope().getName(), builder.getClass().getName()});
         }
+        return null;
     }
 
     private static void applyExecutor(Consumer<Executor> setter, String executorName, Instance<Object> lookup) {
@@ -1114,7 +1170,10 @@ public class CommonAgentCreator {
             List<InputGuardrail> inputGuardrails,
             List<OutputGuardrail> outputGuardrails) {
 
-        static AgentComponents resolve(RegisterSimpleAgent ann, Instance<Object> lookup, String interfaceName) {
+        static AgentComponents resolve(RegisterSimpleAgent ann, Instance<Object> lookup, Class<?> interfaceClass) {
+            String interfaceName = interfaceClass.getSimpleName();
+            ChatMemoryProvider chatMemoryProvider =
+                    CdiLookupHelper.resolveSingle(lookup, ChatMemoryProvider.class, ann.chatMemoryProviderName());
             List<Object> tools = new ArrayList<>(CdiLookupHelper.resolveToolInstances(ann.tools(), lookup));
             tools.addAll(CdiLookupHelper.resolveToolsByName(ann.toolNames(), lookup));
             AiServiceSettings settings = AiServiceSettings.builder(lookup, interfaceName)
@@ -1143,7 +1202,7 @@ public class CommonAgentCreator {
             return new AgentComponents(
                     settings,
                     CdiLookupHelper.resolveSingle(lookup, ChatMemory.class, ann.chatMemoryName()),
-                    CdiLookupHelper.resolveSingle(lookup, ChatMemoryProvider.class, ann.chatMemoryProviderName()),
+                    chatMemoryProvider == null ? null : InstanceAgenticScope.bound(chatMemoryProvider, interfaceClass),
                     retrievalAugmentor,
                     retrievalAugmentor == null
                             ? CdiLookupHelper.resolveSingle(lookup, ContentRetriever.class, ann.contentRetrieverName())
@@ -1596,6 +1655,9 @@ public class CommonAgentCreator {
      * no instance yet: what the creation throws, or an inactive context, is reported as it is.
      */
     static Object contextualInstance(Object agent) {
+        if (agent instanceof ComposedSubAgent subAgent) {
+            return contextualInstance(subAgent.bean());
+        }
         if (agent instanceof AgentInstance) {
             return agent;
         }
