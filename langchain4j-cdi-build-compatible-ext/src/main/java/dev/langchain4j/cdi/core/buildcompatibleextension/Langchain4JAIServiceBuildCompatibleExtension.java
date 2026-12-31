@@ -21,6 +21,7 @@ import dev.langchain4j.cdi.spi.RegisterRegistryAgent;
 import dev.langchain4j.cdi.spi.RegisterSequenceAgent;
 import dev.langchain4j.cdi.spi.RegisterSimpleAgent;
 import dev.langchain4j.cdi.spi.RegisterSupervisorAgent;
+import dev.langchain4j.service.memory.ChatMemoryAccess;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.inject.Default;
 import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
@@ -300,12 +301,16 @@ public class Langchain4JAIServiceBuildCompatibleExtension implements BuildCompat
                     meta != null ? meta.scope() : jakarta.enterprise.context.ApplicationScoped.class;
 
             SyntheticBeanBuilder<Object> agentBuilder = builder.createWith(AIAgentCreator.class)
+                    .disposeWith(AIAgentDisposer.class)
                     .type(interfaceClass)
                     .type(InternalAgent.class)
                     .type(AgenticScopeOwner.class)
                     .type(AgenticScopeAccess.class);
             if (meta != null && meta.annotationClass() == RegisterHumanInTheLoopAgent.class) {
                 agentBuilder.type(CommonAgentCreator.HumanInTheLoopHolder.class);
+            }
+            if (CommonAgentCreator.hasChatMemoryAccess(interfaceClass)) {
+                agentBuilder.type(ChatMemoryAccess.class);
             }
             agentBuilder
                     .type(Object.class)

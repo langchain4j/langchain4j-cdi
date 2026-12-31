@@ -12,6 +12,7 @@ import dev.langchain4j.cdi.spi.RegisterParallelMapperAgent;
 import dev.langchain4j.cdi.spi.RegisterPlannerAgent;
 import dev.langchain4j.cdi.spi.RegisterSequenceAgent;
 import dev.langchain4j.cdi.spi.RegisterSupervisorAgent;
+import jakarta.enterprise.context.RequestScoped;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -36,7 +37,8 @@ class ComposedAgentSettingsTest {
             compensateOnError = true,
             activationConditionName = "sequence-activationConditionName",
             activationConditionDescription = "sequence-activationConditionDescription",
-            defaultMemoryIdSupplierName = "sequence-defaultMemoryIdSupplierName")
+            defaultMemoryIdSupplierName = "sequence-defaultMemoryIdSupplierName",
+            scope = RequestScoped.class)
     interface SequenceInterface {}
 
     @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
@@ -53,7 +55,8 @@ class ComposedAgentSettingsTest {
             compensateOnError = true,
             activationConditionName = "loop-activationConditionName",
             activationConditionDescription = "loop-activationConditionDescription",
-            defaultMemoryIdSupplierName = "loop-defaultMemoryIdSupplierName")
+            defaultMemoryIdSupplierName = "loop-defaultMemoryIdSupplierName",
+            scope = RequestScoped.class)
     interface LoopInterface {}
 
     @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
@@ -70,7 +73,8 @@ class ComposedAgentSettingsTest {
             compensateOnError = true,
             activationConditionName = "parallel-activationConditionName",
             activationConditionDescription = "parallel-activationConditionDescription",
-            defaultMemoryIdSupplierName = "parallel-defaultMemoryIdSupplierName")
+            defaultMemoryIdSupplierName = "parallel-defaultMemoryIdSupplierName",
+            scope = RequestScoped.class)
     interface ParallelInterface {}
 
     @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
@@ -88,7 +92,8 @@ class ComposedAgentSettingsTest {
             compensateOnError = true,
             activationConditionName = "parallelMapper-activationConditionName",
             activationConditionDescription = "parallelMapper-activationConditionDescription",
-            defaultMemoryIdSupplierName = "parallelMapper-defaultMemoryIdSupplierName")
+            defaultMemoryIdSupplierName = "parallelMapper-defaultMemoryIdSupplierName",
+            scope = RequestScoped.class)
     interface ParallelMapperInterface {}
 
     @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
@@ -105,7 +110,8 @@ class ComposedAgentSettingsTest {
             compensateOnError = true,
             activationConditionName = "conditional-activationConditionName",
             activationConditionDescription = "conditional-activationConditionDescription",
-            defaultMemoryIdSupplierName = "conditional-defaultMemoryIdSupplierName")
+            defaultMemoryIdSupplierName = "conditional-defaultMemoryIdSupplierName",
+            scope = RequestScoped.class)
     interface ConditionalInterface {}
 
     @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
@@ -122,7 +128,8 @@ class ComposedAgentSettingsTest {
             compensateOnError = true,
             activationConditionName = "supervisor-activationConditionName",
             activationConditionDescription = "supervisor-activationConditionDescription",
-            defaultMemoryIdSupplierName = "supervisor-defaultMemoryIdSupplierName")
+            defaultMemoryIdSupplierName = "supervisor-defaultMemoryIdSupplierName",
+            scope = RequestScoped.class)
     interface SupervisorInterface {}
 
     @SuppressWarnings("CdiManagedBeanInconsistencyInspection")
@@ -139,7 +146,8 @@ class ComposedAgentSettingsTest {
             compensateOnError = true,
             activationConditionName = "planner-activationConditionName",
             activationConditionDescription = "planner-activationConditionDescription",
-            defaultMemoryIdSupplierName = "planner-defaultMemoryIdSupplierName")
+            defaultMemoryIdSupplierName = "planner-defaultMemoryIdSupplierName",
+            scope = RequestScoped.class)
     interface PlannerInterface {}
 
     @Test
@@ -215,5 +223,6 @@ class ComposedAgentSettingsTest {
         assertEquals(prefix + "-activationConditionName", settings.activationConditionName());
         assertEquals(prefix + "-activationConditionDescription", settings.activationConditionDescription());
         assertEquals(prefix + "-defaultMemoryIdSupplierName", settings.defaultMemoryIdSupplierName());
+        assertEquals(RequestScoped.class, settings.scope());
     }
 }

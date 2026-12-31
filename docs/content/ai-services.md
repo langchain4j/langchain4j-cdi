@@ -65,6 +65,19 @@ A bean named by `toolProviderName`, `toolProviderNames`, `toolSearchStrategyName
 `toolOutputGuardrailsConfigName` or `systemMessageTransformerName` that cannot be resolved,
 or that has the wrong type, is logged as a warning and ignored.
 
+## Session-Scoped Services
+
+`scope` is `@RequestScoped` by default. A `@SessionScoped` AI service can be used in an application whose sessions are
+passivated (`<distributable/>` in `web.xml`), on the Jakarta EE servers. The session only holds a reference: the
+service stays in the memory of the server, with the chat memories it holds, until the session ends. After a restart, or
+on another server of a cluster, the session keeps its other data but the service is created again. Its conversation is
+then lost, unless its chat memory is saved in a `ChatMemoryStore`. In a cluster, use sticky sessions: a service left on
+a server by a failover stays in its memory until the application stops.
+
+Do not give `@SessionScoped` to a component created from configuration, such as a `MessageWindowChatMemory`, in such an
+application: it is not serializable, and WildFly then drops the whole session. Use a `@SessionScoped` AI service with a
+`ChatMemoryProvider` that creates a chat memory at each call.
+
 ## Tool Error Handling
 
 When an AI service has tools and a tool error handler attribute is left blank, the handler LangChain4j recommends is installed and an `INFO` message says so:

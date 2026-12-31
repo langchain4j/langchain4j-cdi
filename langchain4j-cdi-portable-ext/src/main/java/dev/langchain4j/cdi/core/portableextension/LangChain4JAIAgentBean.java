@@ -7,6 +7,8 @@ import dev.langchain4j.cdi.agent.AgentAnnotationMeta;
 import dev.langchain4j.cdi.agent.CommonAgentCreator;
 import dev.langchain4j.cdi.aiservice.CdiLookupHelper;
 import dev.langchain4j.cdi.spi.RegisterHumanInTheLoopAgent;
+import dev.langchain4j.service.memory.ChatMemoryAccess;
+import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.context.spi.CreationalContext;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.Default;
@@ -22,6 +24,8 @@ import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -30,7 +34,8 @@ import java.util.Set;
  *
  * @param <T> the agent interface type
  */
-public class LangChain4JAIAgentBean<T> implements Bean<T>, InterceptorBeanAttributes<T>, PassivationCapable {
+public class LangChain4JAIAgentBean<T>
+        implements Bean<T>, InterceptorBeanAttributes<T>, PassivationCapable, PassivableInstance.Source {
 
     private final Class<T> agentInterfaceClass;
     private final BeanManager beanManager;
@@ -38,6 +43,9 @@ public class LangChain4JAIAgentBean<T> implements Bean<T>, InterceptorBeanAttrib
     private final String agentName;
     private final Class<? extends Annotation> stereotypeAnnotationClass;
     private Set<Annotation> interceptorBindings;
+
+    /** The agents by the proxy applying their interceptors, which has the methods of the agent interface only. */
+    private final Map<T, T> interceptedAgents = Collections.synchronizedMap(new IdentityHashMap<>());
 
     /**
      * Creates a new bean definition for the given agent interface.
@@ -64,21 +72,48 @@ public class LangChain4JAIAgentBean<T> implements Bean<T>, InterceptorBeanAttrib
 
     @Override
     public T create(CreationalContext<T> creationalContext) {
-        T instance = CommonAgentCreator.create(CDI.current(), agentInterfaceClass);
-        if (!getInterceptorBindings().isEmpty()) {
-            InterceptionFactory<T> factory =
-                    beanManager.createInterceptionFactory(creationalContext, agentInterfaceClass);
-            interceptorBindings.stream().forEach(factory.configure()::add);
-            instance = factory.createInterceptedInstance(instance);
+        if (beanManager.isPassivatingScope(scope)) {
+            // the context given here is passivated with the session: the dependent objects stay with the target
+            return PassivableInstance.proxy(agentInterfaceClass, getId(), createTarget());
+        }
+        PassivableInstance.Target target = createTarget(creationalContext);
+        T instance = agentInterfaceClass.cast(target.instance());
+        // a dependent instance may never be destroyed, and has no agentic scope to delete
+        if (target.instance() != target.raw() && scope != Dependent.class) {
+            interceptedAgents.put(instance, agentInterfaceClass.cast(target.raw()));
         }
         return instance;
     }
 
     @Override
+    public PassivableInstance.Target createTarget() {
+        return PassivableInstance.createTarget(beanManager.createCreationalContext(this), this::createTarget);
+    }
+
+    private PassivableInstance.Target createTarget(CreationalContext<T> creationalContext) {
+        T agent = CommonAgentCreator.create(CDI.current(), agentInterfaceClass);
+        if (getInterceptorBindings().isEmpty()) {
+            return new PassivableInstance.Target(agent, agent, creationalContext);
+        }
+        InterceptionFactory<T> factory = beanManager.createInterceptionFactory(creationalContext, agentInterfaceClass);
+        interceptorBindings.stream().forEach(factory.configure()::add);
+        return new PassivableInstance.Target(factory.createInterceptedInstance(agent), agent, creationalContext);
+    }
+
+    @Override
     public void destroy(T instance, CreationalContext<T> creationalContext) {
-        // Intentional no-op: the agent proxy is a JDK dynamic proxy with no closeable state of its
-        // own. All collaborating resources (ChatModel, tools, memory, AgentListener, etc.) are
-        // CDI-managed beans with their own scopes and destroy callbacks handled by the container.
+        // The other resources of the agent (ChatModel, tools, memory, AgentListener, etc.) are CDI-managed beans
+        // with their own scopes and destroy callbacks handled by the container.
+        try {
+            if (PassivableInstance.isProxy(instance)) {
+                PassivableInstance.destroy(instance, agent -> CommonAgentCreator.destroy(agentInterfaceClass, agent));
+            } else {
+                T agent = interceptedAgents.remove(instance);
+                CommonAgentCreator.destroy(agentInterfaceClass, agent != null ? agent : instance);
+            }
+        } finally {
+            creationalContext.release();
+        }
     }
 
     @Override
@@ -90,6 +125,9 @@ public class LangChain4JAIAgentBean<T> implements Bean<T>, InterceptorBeanAttrib
         types.add(AgenticScopeAccess.class);
         if (stereotypeAnnotationClass == RegisterHumanInTheLoopAgent.class) {
             types.add(CommonAgentCreator.HumanInTheLoopHolder.class);
+        }
+        if (CommonAgentCreator.hasChatMemoryAccess(agentInterfaceClass)) {
+            types.add(ChatMemoryAccess.class);
         }
         types.add(Object.class);
         return Collections.unmodifiableSet(types);

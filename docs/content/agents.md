@@ -33,7 +33,7 @@ attributes:
 
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `scope` | `Class<? extends Annotation>` | `ApplicationScoped.class` | CDI scope |
+| `scope` | `Class<? extends Annotation>` | `ApplicationScoped.class` | CDI scope. On a composed agent it also sets how long the `AgenticScope` lives, see [Scoped Agents](#scoped-agents) |
 | `name` | `String` | `""` | Agent name, also the CDI bean name with which another agent lists it in `subAgentNames` |
 | `description` | `String` | `""` | Agent description |
 | `outputKey` | `String` | `""` | Key for storing output in `AgenticScope` |
@@ -44,6 +44,72 @@ attributes:
 
 `async` (`boolean`, default `false`) runs the agent asynchronously when it is invoked as a sub-agent. It is available
 on Simple, A2A, MCP client, human-in-the-loop and Decision agents.
+
+## Scoped Agents
+
+The CDI scope of a composed agent (Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor) sets how
+long its `AgenticScope`, the state its sub-agents share, is kept:
+
+| `scope` | `AgenticScope` |
+|---------|----------------|
+| `@ApplicationScoped` (default), `@Singleton`, `@Dependent` | A new one for each invocation |
+| Any other, such as `@RequestScoped`, `@SessionScoped` or a custom scope | One per bean instance, shared by its invocations and deleted when the container destroys the instance |
+
+```java
+@RegisterSequenceAgent(
+    scope = RequestScoped.class,
+    subAgentNames = {"researcher", "writer"},
+    outputKey = "article"
+)
+public interface ArticlePipeline {
+    String write(@V("topic") String topic);
+}
+```
+
+```java
+@RegisterSimpleAgent(name = "writer", chatMemoryProviderName = "memories", outputKey = "article")
+public interface Writer {
+    @Agent
+    @UserMessage("Write about {{topic}}")
+    String write(@MemoryId Object memoryId, @V("topic") String topic); // the id comes from the AgenticScope
+}
+```
+
+Two calls to `ArticlePipeline.write` in the same request share one `AgenticScope`: the second sees what the first left
+in it. The next request starts with an empty one.
+
+- Each bean instance has a generated memory id. A sub-agent with a `chatMemoryProviderName` and a `@MemoryId`
+  parameter gets its chat memory under that id, so it remembers the previous calls on the instance. When the instance
+  is destroyed, that chat memory is cleared, which also deletes its messages from the `ChatMemoryStore`.
+- A sub-agent without a `@MemoryId` parameter uses a single chat memory, with the id `"default"`, for all its callers.
+  That one is not tied to the bean instance.
+- The scopes can be mixed: an `@ApplicationScoped` agent can run `@RequestScoped` sub-agents, and a `@SessionScoped`
+  agent keeps what a `@RequestScoped` sub-agent said in the previous requests of the session, provided the
+  `ChatMemoryProvider` or its `ChatMemoryStore` outlives the request.
+- The context of a sub-agent must be active on the thread that runs it. A `@RequestScoped` sub-agent of a parallel agent
+  fails with a `ContextNotActiveException` on the default executor: keep the sub-agents of parallel agents, and the
+  `async` ones, `@ApplicationScoped`.
+- A `@MemoryId` parameter on the composed agent itself, or `defaultMemoryIdSupplierName`, takes precedence. What is
+  kept under such an id belongs to the application, and is not deleted with the bean instance.
+- To start afresh earlier, for example for a "new conversation" button, call `deleteAgenticScope(memoryId)`: a composed
+  agent whose interface extends `AgenticScopeAccess` has this method. It deletes the `AgenticScope` and the messages its
+  sub-agents hold for that memory id.
+- Only the scope of the agent that is called counts: a composed agent run as a sub-agent works on the `AgenticScope`
+  of its caller. The same agent called directly keeps its own.
+- Concurrent calls on the same instance, for example two requests of one `@SessionScoped` agent, use the same
+  `AgenticScope` and can overwrite each other's values.
+- A `@SessionScoped` agent can be used in an application whose sessions are passivated (`<distributable/>` in
+  `web.xml`), on the Jakarta EE servers. The session only holds a reference: the agent stays in the memory of the
+  server, with its `AgenticScope`, until the session ends. After a restart, or on another server of a cluster, the
+  session keeps its other data but the agent starts with an empty `AgenticScope`. In a cluster, use sticky sessions: an
+  agent left on a server by a failover stays in its memory until the application stops.
+- An `@ApplicationScoped` agent does not clear the chat memory its sub-agents create for each invocation when they have a
+  `@MemoryId` parameter: LangChain4j deletes the `AgenticScope` at the end of the invocation, not the messages.
+- With a global `AgenticScopeStore`, the `AgenticScope` of an instance is saved under its generated id. It stays in the
+  store if the application stops before the instance is destroyed.
+
+> **Upgrading from 1.6.0 or earlier:** the scope of a composed agent had no effect on its `AgenticScope`, which was new
+> for each invocation. To keep that with a `@RequestScoped` agent, use `@ApplicationScoped` or `@Dependent`.
 
 ## Hook Attributes
 
@@ -263,7 +329,7 @@ would only defer the failure to the first call. The streaming client listener fo
 |-----------|--------------|-------------|
 | `compensateOnError` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor | When an agent of the hierarchy fails, compensates the previous successful tool invocations that declare a `@CompensateFor` action, in reverse order. Defaults to `false` |
 | `resolutionTimeoutSeconds` | MCP client, A2A | Timeout to resolve the remote tool or agent card; `-1` keeps the framework default |
-| `defaultMemoryIdSupplierName` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor | CDI bean name of a `Supplier<Object>` giving the memory id of an invocation whose method has no `@MemoryId` parameter, so that its agentic scope is kept under that id |
+| `defaultMemoryIdSupplierName` | Sequence, Loop, Parallel, ParallelMapper, Conditional, Planner, Supervisor | CDI bean name of a `Supplier<Object>` giving the memory id of an invocation whose method has no `@MemoryId` parameter, so that its agentic scope is kept under that id. It replaces the id of the bean instance of a [scoped agent](#scoped-agents) |
 | `executorName` | Parallel, ParallelMapper | CDI bean name of the `Executor` that runs the sub-agents in parallel |
 | `requestGeneratorName` | Supervisor | CDI bean name of a `Function<AgenticScope, String>` generating the request sent to the supervisor |
 | `requestParametersName` | Decision | CDI bean name of the `DecisionRequestParameters` sent to the decision model |

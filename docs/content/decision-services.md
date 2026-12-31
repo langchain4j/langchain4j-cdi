@@ -39,6 +39,9 @@ To use a decision as a step of an agentic system, declare it with `@RegisterDeci
 | `decisionModelName` | `"#default"` | Name of the `DecisionModel` CDI bean |
 | `thresholdProviderName` | `""` | Name of the `ThresholdProvider` CDI bean, which gives the probability of "yes" from which a `boolean` answer is `true` (0.5 without one) |
 
+A `@SessionScoped` decision service can be used in an application whose sessions are passivated, like a
+[session-scoped AI service]({site.url('ai-services')}#session-scoped-services).
+
 ## Name Resolution
 
 Attribute values are resolved using these patterns:
