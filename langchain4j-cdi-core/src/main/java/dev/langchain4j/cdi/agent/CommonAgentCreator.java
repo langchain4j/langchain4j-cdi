@@ -961,10 +961,11 @@ public class CommonAgentCreator {
                 settings.activationConditionName(),
                 settings.activationConditionDescription(),
                 lookup);
+        InstanceAgenticScope.OwnedMemoryId ownedMemoryId = applyDefaultMemoryIdSupplier(builder, settings, lookup);
         if (builder instanceof AbstractServiceBuilder<?, ?> serviceBuilder) {
-            serviceBuilder.agentInstanceFactory(InstanceAgenticScope::deletingSubAgentMemories);
+            serviceBuilder.agentInstanceFactory(InstanceAgenticScope.agentFactory(ownedMemoryId));
         }
-        return applyDefaultMemoryIdSupplier(builder, settings, lookup);
+        return ownedMemoryId;
     }
 
     private static void configureCommonFields(

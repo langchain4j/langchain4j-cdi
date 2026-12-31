@@ -96,13 +96,18 @@ in it. The next request starts with an empty one.
   sub-agents hold for that memory id.
 - Only the scope of the agent that is called counts: a composed agent run as a sub-agent works on the `AgenticScope`
   of its caller. The same agent called directly keeps its own.
-- Concurrent calls on the same instance, for example two requests of one `@SessionScoped` agent, use the same
-  `AgenticScope` and can overwrite each other's values.
+- Calls made at the same time on one instance, for example by two requests of one session, run one after the other,
+  since they share the `AgenticScope`: the second waits until the first ends, model calls included. Calls with a memory
+  id of the application (`@MemoryId` or `defaultMemoryIdSupplierName`) do not wait: do not make two at the same time
+  with the same id. An agent must not be called again by one of its own sub-agents from another thread, which would wait
+  forever.
 - A `@SessionScoped` agent can be used in an application whose sessions are passivated (`<distributable/>` in
   `web.xml`), on the Jakarta EE servers. The session only holds a reference: the agent stays in the memory of the
   server, with its `AgenticScope`, until the session ends. After a restart, or on another server of a cluster, the
   session keeps its other data but the agent starts with an empty `AgenticScope`. In a cluster, use sticky sessions: an
-  agent left on a server by a failover stays in its memory until the application stops.
+  agent left on a server by a failover stays in its memory until the application stops or the session comes back. If the
+  agent was used on the other server and the session was saved after that, it starts afresh again instead of going back
+  to the state it had there.
 - An `@ApplicationScoped` agent does not clear the chat memory its sub-agents create for each invocation when they have a
   `@MemoryId` parameter: LangChain4j deletes the `AgenticScope` at the end of the invocation, not the messages.
 - With a global `AgenticScopeStore`, the `AgenticScope` of an instance is saved under its generated id. It stays in the
