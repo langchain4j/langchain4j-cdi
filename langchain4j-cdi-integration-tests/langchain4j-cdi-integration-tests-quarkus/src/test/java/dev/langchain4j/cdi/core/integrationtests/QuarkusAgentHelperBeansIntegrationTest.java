@@ -46,6 +46,17 @@ public class QuarkusAgentHelperBeansIntegrationTest {
     }
 
     @Test
+    public void testComposedAgentRunsAsSubAgent() {
+        try (Client client = ClientBuilder.newClient()) {
+            String count = client.target("http://localhost:" + port + "/helper-loop/nested/0")
+                    .request(MediaType.TEXT_PLAIN)
+                    .get(String.class);
+
+            assertThat(count).isEqualTo("3");
+        }
+    }
+
+    @Test
     public void testRegistryAgentRunsAsSubAgent() {
         try (Client client = ClientBuilder.newClient()) {
             String result = client.target("http://localhost:" + port + "/registry-agent/0")

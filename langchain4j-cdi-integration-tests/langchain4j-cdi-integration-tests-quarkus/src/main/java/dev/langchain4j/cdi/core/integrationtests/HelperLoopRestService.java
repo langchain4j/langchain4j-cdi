@@ -18,6 +18,9 @@ public class HelperLoopRestService {
     @Inject
     StepSequenceAgentService stepSequence;
 
+    @Inject
+    NestedStepSequenceAgentService nestedStepSequence;
+
     /** Creates a new instance. */
     public HelperLoopRestService() {}
 
@@ -41,5 +44,17 @@ public class HelperLoopRestService {
     @Path("/non-ai/{count}")
     public int nonAiAgent(@PathParam("count") int count) {
         return stepSequence.run(count);
+    }
+
+    /**
+     * Runs the sequence made of another sequence.
+     *
+     * @param count the initial count
+     * @return the count after the sequence
+     */
+    @GET
+    @Path("/nested/{count}")
+    public int nestedAgent(@PathParam("count") int count) {
+        return nestedStepSequence.run(count);
     }
 }
