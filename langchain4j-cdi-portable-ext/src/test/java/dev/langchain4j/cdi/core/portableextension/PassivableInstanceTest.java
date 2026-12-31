@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.langchain4j.agentic.Agent;
 import dev.langchain4j.agentic.internal.AgenticScopeOwner;
 import dev.langchain4j.agentic.scope.AgenticScope;
+import dev.langchain4j.agentic.scope.AgenticScopeRegistry;
 import dev.langchain4j.cdi.spi.RegisterAIService;
 import dev.langchain4j.cdi.spi.RegisterDecisionService;
 import dev.langchain4j.cdi.spi.RegisterSequenceAgent;
@@ -54,7 +55,9 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -414,7 +417,7 @@ class PassivableInstanceTest {
     private void forgetTarget(Class<?> type) throws Exception {
         Object instance = weld.getBeanManager().getContext(SessionScoped.class).get(bean(type));
         Object reference = Proxy.getInvocationHandler(instance);
-        setField(reference, "target", null);
+        setField(reference, "live", null);
         setField(reference, "key", UUID.randomUUID().toString());
     }
 
@@ -515,6 +518,77 @@ class PassivableInstanceTest {
         assertTrue(PassivableInstance.LIVE.isEmpty());
     }
 
+    /** Whether the server still has the reference it used, or only the object of it. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aSessionBackFromAnotherServerDoesNotFindItsFormerObject(boolean referenceKept) throws Exception {
+        InterceptedSessionAgent agent = create(InterceptedSessionAgent.class);
+        assertEquals(1, agent.visit(false));
+        assertEquals(2, agent.visit(false));
+        AgenticScopeRegistry former = ((AgenticScopeOwner) agent).registry();
+        assertEquals(1, former.getAllAgenticScopeKeysInMemory().size());
+        byte[] session = write(agent);
+
+        Server first = Server.leave(referenceKept);
+        InterceptedSessionAgent elsewhere = read(session);
+        assertEquals(1, elsewhere.visit(false));
+        session = write(elsewhere);
+
+        first.enter();
+        InterceptedSessionAgent back = read(session);
+        assertEquals(1, back.visit(false), "not the 3 of the object left here");
+        assertEquals(1, Resource.DESTROYED.get(), "the object left here is destroyed");
+        assertEquals(0, former.getAllAgenticScopeKeysInMemory().size());
+        assertEquals(1, PassivableInstance.LIVE.size());
+        destroy(InterceptedSessionAgent.class, back);
+        assertTrue(PassivableInstance.LIVE.isEmpty());
+    }
+
+    @Test
+    void aSessionBackFromAServerThatDidNotUseItKeepsItsObject() throws Exception {
+        SessionAgent agent = create(SessionAgent.class);
+        assertEquals(1, agent.visit(false));
+        byte[] session = write(agent);
+
+        Server first = Server.leave(true);
+        session = write(read(session));
+
+        first.enter();
+        assertEquals(2, SessionAgent.class.cast(read(session)).visit(false));
+    }
+
+    /** A server may read again what it wrote before the object was created again. */
+    @Test
+    void anOlderCopyOfTheSessionFindsTheObjectCreatedSince() throws Exception {
+        byte[] session = write(create(SessionAgent.class));
+        forgetEverything();
+        SessionAgent restarted = read(session);
+        assertEquals(1, restarted.visit(false));
+
+        assertEquals(2, SessionAgent.class.cast(read(session)).visit(false));
+        PassivableInstance.REFERENCES.clear();
+        assertEquals(3, SessionAgent.class.cast(read(session)).visit(false));
+    }
+
+    /** What a server has in memory while the test plays the part of another one. */
+    private record Server(Map<Object, Object> live, Map<Object, Object> references) {
+
+        static Server leave(boolean referencesKept) {
+            Server server = new Server(
+                    new HashMap<>(PassivableInstance.LIVE),
+                    referencesKept ? new HashMap<>(PassivableInstance.REFERENCES) : Map.of());
+            forgetEverything();
+            return server;
+        }
+
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        void enter() {
+            forgetEverything();
+            ((Map) PassivableInstance.LIVE).putAll(live);
+            ((Map) PassivableInstance.REFERENCES).putAll(references);
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(
             classes = {
@@ -603,7 +677,7 @@ class PassivableInstanceTest {
     }
 
     private static Object targetOf(Object instance) throws Exception {
-        Field field = PassivableInstance.class.getDeclaredField("target");
+        Field field = PassivableInstance.class.getDeclaredField("live");
         field.setAccessible(true);
         return field.get(Proxy.getInvocationHandler(instance));
     }

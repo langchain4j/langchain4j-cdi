@@ -72,7 +72,9 @@ passivated (`<distributable/>` in `web.xml`), on the Jakarta EE servers. The ses
 service stays in the memory of the server, with the chat memories it holds, until the session ends. After a restart, or
 on another server of a cluster, the session keeps its other data but the service is created again. Its conversation is
 then lost, unless its chat memory is saved in a `ChatMemoryStore`. In a cluster, use sticky sessions: a service left on
-a server by a failover stays in its memory until the application stops.
+a server by a failover stays in its memory until the application stops or the session comes back. If the service was
+used on the other server and the session was saved after that, it is created again instead of going back to the
+conversation it had there.
 
 Do not give `@SessionScoped` to a component created from configuration, such as a `MessageWindowChatMemory`, in such an
 application: it is not serializable, and WildFly then drops the whole session. Use a `@SessionScoped` AI service with a

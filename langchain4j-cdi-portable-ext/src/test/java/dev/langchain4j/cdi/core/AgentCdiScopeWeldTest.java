@@ -2,12 +2,15 @@ package dev.langchain4j.cdi.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.langchain4j.agentic.Agent;
 import dev.langchain4j.agentic.scope.AgenticScope;
 import dev.langchain4j.cdi.core.portableextension.InterceptorBeanAttributes;
 import dev.langchain4j.cdi.core.portableextension.LangChain4JAIServicePortableExtension;
+import dev.langchain4j.cdi.spi.RegisterAIService;
+import dev.langchain4j.cdi.spi.RegisterDecisionService;
 import dev.langchain4j.cdi.spi.RegisterSequenceAgent;
 import dev.langchain4j.cdi.spi.RegisterSimpleAgent;
 import dev.langchain4j.data.message.AiMessage;
@@ -17,12 +20,17 @@ import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.decision.DecisionModel;
+import dev.langchain4j.model.decision.request.DecisionRequest;
+import dev.langchain4j.model.decision.response.DecisionResponse;
 import dev.langchain4j.service.MemoryId;
 import dev.langchain4j.service.UserMessage;
 import dev.langchain4j.service.V;
+import dev.langchain4j.service.decision.Decide;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.RequestScoped;
+import jakarta.enterprise.context.SessionScoped;
 import jakarta.enterprise.context.control.RequestContextController;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.inject.spi.Extension;
@@ -129,6 +137,32 @@ class AgentCdiScopeWeldTest {
         int visit(@V("topic") String topic);
     }
 
+    // not public, and in another package than the proxy that calls their methods
+
+    @RegisterSequenceAgent(scope = SessionScoped.class, subAgentNames = "visits", outputKey = "visits")
+    interface PackagePrivateAgent {
+        int visit();
+    }
+
+    @RegisterAIService(scope = SessionScoped.class, chatModelName = "scopedModel")
+    interface PackagePrivateService {
+        String chat(String message);
+    }
+
+    @RegisterDecisionService(scope = SessionScoped.class)
+    interface PackagePrivateDecisions {
+        @Decide("Is this spam?")
+        boolean isSpam(@V("text") String text);
+    }
+
+    @ApplicationScoped
+    public static class RefusingDecisionModel implements DecisionModel {
+        @Override
+        public DecisionResponse doDecide(DecisionRequest request) {
+            throw new IllegalStateException("asked to decide");
+        }
+    }
+
     /** Binds the interceptor to the agent, as the fault tolerance extension does. */
     public static class BindingExtension implements Extension {
         <X> void bind(@Observes ProcessSyntheticBean<X> event) {
@@ -161,8 +195,27 @@ class AgentCdiScopeWeldTest {
                     Memories.class,
                     Model.class,
                     Writer.class,
-                    RequestAgent.class)
+                    RequestAgent.class,
+                    PackagePrivateAgent.class,
+                    PackagePrivateService.class,
+                    PackagePrivateDecisions.class,
+                    RefusingDecisionModel.class)
+            .activate(SessionScoped.class)
             .build();
+
+    @Test
+    void sessionScopedInterfacesCanBePackagePrivate() {
+        PackagePrivateAgent visits = weld.select(PackagePrivateAgent.class).get();
+        assertEquals(1, visits.visit());
+        assertEquals(2, visits.visit());
+        assertEquals("written", weld.select(PackagePrivateService.class).get().chat("hello"));
+        PackagePrivateDecisions decisions =
+                weld.select(PackagePrivateDecisions.class).get();
+        assertEquals(
+                "asked to decide",
+                assertThrows(IllegalStateException.class, () -> decisions.isSpam("hello"))
+                        .getMessage());
+    }
 
     @Test
     void agenticScopeAndChatMemoriesLiveAsLongAsTheRequest() {

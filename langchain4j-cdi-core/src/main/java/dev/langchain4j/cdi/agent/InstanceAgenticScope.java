@@ -4,10 +4,13 @@ import dev.langchain4j.agentic.internal.AgentExecutor;
 import dev.langchain4j.agentic.internal.AgentUtil;
 import dev.langchain4j.agentic.internal.AgenticScopeOwner;
 import dev.langchain4j.agentic.internal.InternalAgent;
+import dev.langchain4j.agentic.observability.MonitoredAgent;
 import dev.langchain4j.agentic.planner.AgentInstance;
 import dev.langchain4j.agentic.scope.AgenticScopeAccess;
+import dev.langchain4j.agentic.scope.ResultWithAgenticScope;
 import dev.langchain4j.memory.ChatMemory;
 import dev.langchain4j.memory.chat.ChatMemoryProvider;
+import dev.langchain4j.service.MemoryId;
 import dev.langchain4j.service.memory.ChatMemoryAccess;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.ContextNotActiveException;
@@ -15,6 +18,9 @@ import jakarta.enterprise.context.Dependent;
 import jakarta.inject.Singleton;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.UndeclaredThrowableException;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -22,6 +28,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -43,6 +52,16 @@ final class InstanceAgenticScope {
 
     /** The generated memory ids in use, from the first call of their agent until {@link #delete}. */
     static final Map<Object, OwnedMemoryId> ACTIVE_IDS = new ConcurrentHashMap<>();
+
+    /** The types whose methods LangChain4j answers without running the agent. */
+    private static final Set<Class<?>> FRAMEWORK_TYPES = Set.of(
+            Object.class,
+            AgentInstance.class,
+            InternalAgent.class,
+            AgenticScopeOwner.class,
+            AgenticScopeAccess.class,
+            ChatMemoryAccess.class,
+            MonitoredAgent.class);
 
     private InstanceAgenticScope() {}
 
@@ -69,6 +88,9 @@ final class InstanceAgenticScope {
          */
         private final Map<Class<?>, ChatMemory> chatMemories = new ConcurrentHashMap<>();
 
+        /** Fair: the calls of a conversation are answered in their order. */
+        private final ReentrantLock calls = new ReentrantLock(true);
+
         private boolean used;
         private boolean released;
 
@@ -82,6 +104,44 @@ final class InstanceAgenticScope {
             return id;
         }
 
+        /**
+         * Runs the agent when no other thread does. LangChain4j keeps the position of a workflow in its agentic scope:
+         * a call made during another would go on from there, skip the first agents and return the result of the other.
+         */
+        private Object callAlone(InvocationHandler handler, Object proxy, Method method, Object[] args)
+                throws Throwable {
+            try {
+                calls.lockInterruptibly();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while waiting for another call on the same agent", e);
+            }
+            try {
+                Object result = handler.invoke(proxy, method, args);
+                if (result instanceof ResultWithAgenticScope<?> suspended && suspended.suspended()) {
+                    return resumedAlone(suspended, () -> callAlone(handler, proxy, method, args));
+                }
+                return result;
+            } finally {
+                calls.unlock();
+            }
+        }
+
+        /** The result LangChain4j gives resumes the agent with the same call, but without this lock. */
+        @SuppressWarnings("unchecked")
+        private static <T> ResultWithAgenticScope<T> resumedAlone(
+                ResultWithAgenticScope<T> suspended, Resumption resumption) {
+            return new ResultWithAgenticScope<>(suspended.agenticScope(), suspended.result(), true, () -> {
+                try {
+                    return (ResultWithAgenticScope<T>) resumption.resume();
+                } catch (RuntimeException | Error e) {
+                    throw e;
+                } catch (Throwable e) {
+                    throw new UndeclaredThrowableException(e);
+                }
+            });
+        }
+
         private synchronized boolean isUsed() {
             return used;
         }
@@ -92,6 +152,11 @@ final class InstanceAgenticScope {
         }
     }
 
+    @FunctionalInterface
+    private interface Resumption {
+        Object resume() throws Throwable;
+    }
+
     static <T> T attach(T agent, OwnedMemoryId memoryId) {
         if (memoryId != null && agent instanceof AgenticScopeOwner) {
             OWNERS.put(agent, memoryId);
@@ -100,32 +165,60 @@ final class InstanceAgenticScope {
     }
 
     /**
-     * Creates the proxy of a composed agent. LangChain4j only deletes the chat memories of the sub-agents it knows as
-     * AI agents, and {@link CommonAgentCreator#toAgentExecutor} gives it the agent beans as non-AI ones:
-     * {@link AgenticScopeAccess#deleteAgenticScope} deletes theirs here, whatever the memory id. As LangChain4j does,
-     * it goes on when a chat memory cannot be deleted, and throws the first failure at the end.
+     * Creates the proxies of a composed agent. LangChain4j asks for the one of the bean first, and then for one each
+     * time the agent is run as a sub-agent, on the agentic scope of its caller: only the calls on the former use the
+     * memory id of the instance.
+     *
+     * @param memoryId the memory id of the bean instance, {@code null} if it has none
+     */
+    static Function<InternalAgent, Object> agentFactory(OwnedMemoryId memoryId) {
+        AtomicReference<OwnedMemoryId> ofTheBean = new AtomicReference<>(memoryId);
+        return agent -> createProxy(agent, ofTheBean.getAndSet(null));
+    }
+
+    /**
+     * LangChain4j only deletes the chat memories of the sub-agents it knows as AI agents, and
+     * {@link CommonAgentCreator#toAgentExecutor} gives it the agent beans as non-AI ones:
+     * {@link AgenticScopeAccess#deleteAgenticScope} deletes theirs here, whatever the memory id.
      *
      * @param agent the invocation handler of the agent
+     * @param memoryId the memory id whose agentic scope the calls share, {@code null} if they do not share one
      */
-    static Object deletingSubAgentMemories(InternalAgent agent) {
+    private static Object createProxy(InternalAgent agent, OwnedMemoryId memoryId) {
         InvocationHandler handler = (InvocationHandler) agent;
         return AgentUtil.buildAgent(agent.type(), (proxy, method, args) -> {
-            if (method.getDeclaringClass() != AgenticScopeAccess.class
-                    || !"deleteAgenticScope".equals(method.getName())) {
-                return handler.invoke(proxy, method, args);
+            if (method.getDeclaringClass() == AgenticScopeAccess.class
+                    && "deleteAgenticScope".equals(method.getName())) {
+                return deleteAgenticScope(agent, proxy, method, args);
             }
-            Deletion deletion = new Deletion();
-            Object deleted = null;
-            try {
-                deleted = handler.invoke(proxy, method, args);
-            } catch (RuntimeException e) {
-                deletion.add(e);
+            if (memoryId != null && usesDefaultMemoryId(method)) {
+                return memoryId.callAlone(handler, proxy, method, args);
             }
-            deleteChatMemories(agent, args[0], deletion);
-            clearBoundChatMemories(args[0], deletion);
-            deletion.throwFirst();
-            return deleted;
+            return handler.invoke(proxy, method, args);
         });
+    }
+
+    /** @return whether the method runs the agent, without a memory id of the application */
+    private static boolean usesDefaultMemoryId(Method method) {
+        return !FRAMEWORK_TYPES.contains(method.getDeclaringClass())
+                && Arrays.stream(method.getParameters())
+                        .noneMatch(parameter -> parameter.isAnnotationPresent(MemoryId.class));
+    }
+
+    /** As LangChain4j does, goes on when a chat memory cannot be deleted, and throws the first failure at the end. */
+    private static Object deleteAgenticScope(InternalAgent agent, Object proxy, Method method, Object[] args)
+            throws Throwable {
+        Deletion deletion = new Deletion();
+        Object deleted = null;
+        try {
+            deleted = ((InvocationHandler) agent).invoke(proxy, method, args);
+        } catch (RuntimeException e) {
+            deletion.add(e);
+        }
+        deleteChatMemories(agent, args[0], deletion);
+        clearBoundChatMemories(args[0], deletion);
+        deletion.throwFirst();
+        return deleted;
     }
 
     /**
@@ -230,6 +323,10 @@ final class InstanceAgenticScope {
         }
     }
 
+    /**
+     * Does what the private {@code evictChatMemory} of the LangChain4j {@code PlannerBasedInvocationHandler} does for
+     * the sub-agents it knows as AI agents: to be kept in line with it.
+     */
     private static void deleteChatMemory(ChatMemoryAccess access, Object memoryId, Deletion deletion) {
         ChatMemory chatMemory = access.getChatMemory(memoryId);
         if (chatMemory == null) {
