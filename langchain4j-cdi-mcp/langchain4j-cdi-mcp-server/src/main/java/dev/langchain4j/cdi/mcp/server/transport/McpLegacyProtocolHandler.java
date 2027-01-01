@@ -79,6 +79,10 @@ public class McpLegacyProtocolHandler {
      * never reaches the Jakarta REST container, whose error page is runtime-specific and may carry internal class
      * names.
      *
+     * <p>The parameters of the request are type-checked before dispatch, by the very method the 2026-07-28 path uses: a
+     * request whose parameters do not have the JSON types the method reads is {@code -32602 Invalid params} on both
+     * eras, instead of failing while the parameter is read and surfacing as {@code -32603 Internal error}.
+     *
      * @param request the parsed JSON-RPC request
      * @param sessionId the {@code Mcp-Session-Id} header value, or {@code null}
      * @return the JAX-RS response
@@ -98,6 +102,12 @@ public class McpLegacyProtocolHandler {
     private Response dispatch(JsonRpcRequest request, String sessionId) {
         Object id = request.getId();
         JsonObject params = request.getParams();
+        // The parameters read below are the ones the 2026-07-28 path reads, so they are checked the same way: a
+        // "tools/call" carrying {"name": 42} is -32602 Invalid params on both eras, instead of failing while the
+        // value is read and being reported as -32603 Internal error on this one.
+        JsonObject checkedParams = params != null ? params : JsonValue.EMPTY_JSON_OBJECT;
+        McpModernProtocolHandler.validateParams(id, request.getMethod(), checkedParams);
+        validateLegacyOnlyParams(id, request.getMethod(), checkedParams);
         return switch (request.getMethod()) {
             case "initialize" -> {
                 if (id == null) {
@@ -136,6 +146,28 @@ public class McpLegacyProtocolHandler {
             default ->
                 throw new McpException(id, McpErrorCode.METHOD_NOT_FOUND, "Unknown method: " + request.getMethod());
         };
+    }
+
+    /**
+     * Validates the parameters of the methods that exist only on this 2025-03-26 path, which
+     * {@link McpModernProtocolHandler#validateParams} does not know about. They read those parameters with
+     * {@link JsonObject#getString(String)}, so a value of another JSON type used to fail with a
+     * {@link ClassCastException} answered as {@code -32603 Internal error} instead of {@code -32602 Invalid params}.
+     *
+     * @param id the request id
+     * @param method the JSON-RPC method
+     * @param params the request parameters
+     */
+    private static void validateLegacyOnlyParams(Object id, String method, JsonObject params) {
+        switch (method) {
+            case "resources/subscribe", "resources/unsubscribe" ->
+                McpModernProtocolHandler.requireType(id, params, "uri", JsonValue.ValueType.STRING);
+            case "logging/setLevel" ->
+                McpModernProtocolHandler.requireType(id, params, "level", JsonValue.ValueType.STRING);
+            default -> {
+                // no parameter of a method handled only on this path is read with a type expectation
+            }
+        }
     }
 
     /**
